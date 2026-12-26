@@ -31,10 +31,17 @@ public final class ScreenCaptureStreamer: NSObject, SCStreamOutput, SCStreamDele
     private var audioChannel: UInt8?
     private var frameCounter: UInt32 = 0
     private var capturedFrames: UInt64 = 0
+    private var lastStatsTime = Date()
+    private var statsCaptured: UInt64 = 0
+    private var statsEncoded: UInt64 = 0
+    private var statsSent: UInt64 = 0
+    private var statsDropped: UInt64 = 0
+    private var statsKeyframes: UInt64 = 0
+    private var statsBytes: UInt64 = 0
     private var packetFormat: VideoPacketFormat
     private var isRunning = false
 
-    public var onVideoPacket: ((UInt8, Data) -> Void)?
+    public var onVideoPacket: ((UInt8, Data) -> Bool)?
     public var onAudioPacket: ((UInt8, Data) -> Void)?
     public var onLog: ((String) -> Void)?
 
@@ -64,11 +71,17 @@ public final class ScreenCaptureStreamer: NSObject, SCStreamOutput, SCStreamDele
     }
 
     public func retargetChannels(videoChannel: UInt8? = nil, audioChannel: UInt8? = nil) {
+        var videoChanged = false
         stateLock.lock()
-        if let v = videoChannel { self.videoChannel = v }
+        if let v = videoChannel, self.videoChannel != v {
+            self.videoChannel = v
+            videoChanged = true
+        }
         if let a = audioChannel { self.audioChannel = a }
         stateLock.unlock()
-        requestKeyframe()
+        if videoChanged {
+            requestKeyframe()
+        }
     }
 
     public func requestKeyframe() {
@@ -103,6 +116,9 @@ public final class ScreenCaptureStreamer: NSObject, SCStreamOutput, SCStreamDele
             fps: fps,
             bitrateKbps: bitrateKbps
         )
+        enc.onLog = { [weak self] msg in
+            self?.onLog?(msg)
+        }
         enc.onEncodedFrame = { [weak self] frame in
             self?.emitVideoFrame(frame)
         }
@@ -132,6 +148,7 @@ public final class ScreenCaptureStreamer: NSObject, SCStreamOutput, SCStreamDele
         stateLock.withLock {
             self.stream = scStream
             self.isRunning = true
+            self.lastStatsTime = Date()
         }
     }
 
@@ -155,9 +172,17 @@ public final class ScreenCaptureStreamer: NSObject, SCStreamOutput, SCStreamDele
         guard CMSampleBufferIsValid(sampleBuffer) else { return }
         switch type {
         case .screen:
+            // Ignore idle/blank/suspended status notifications from ScreenCaptureKit
+            if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+               let statusRaw = attachments.first?[.status] as? Int,
+               let status = SCFrameStatus(rawValue: statusRaw),
+               status != .complete {
+                return
+            }
             guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
             let isFirst: Bool = stateLock.withLock {
                 capturedFrames &+= 1
+                statsCaptured &+= 1
                 return capturedFrames == 1
             }
             if isFirst {
@@ -226,6 +251,41 @@ public final class ScreenCaptureStreamer: NSObject, SCStreamOutput, SCStreamDele
         if idx == 1 {
             onLog?("Transmitted first encoded video frame #\(idx) on ch \(ch) (format=\(fmt), keyframe=\(frame.isKeyframe), annexB=\(frame.annexBData.count)B, pkt=\(packet.count)B)")
         }
-        onVideoPacket?(ch, packet)
+        let sent = onVideoPacket?(ch, packet) ?? false
+
+        var statsLog: String?
+        let now = Date()
+        stateLock.lock()
+        statsEncoded &+= 1
+        if sent {
+            statsSent &+= 1
+            statsBytes &+= UInt64(packet.count)
+        } else {
+            statsDropped &+= 1
+        }
+        if frame.isKeyframe {
+            statsKeyframes &+= 1
+        }
+        let elapsed = now.timeIntervalSince(lastStatsTime)
+        if elapsed >= 5.0 {
+            let fps = Double(statsSent) / elapsed
+            let kbps = Int((Double(statsBytes) * 8.0 / 1000.0) / elapsed)
+            statsLog = String(
+                format: "[Stream %@ ch=%u] %.1f fps | cap=%llu enc=%llu sent=%llu drop=%llu kf=%llu | %d kbps",
+                displayIDString, ch, fps, statsCaptured, statsEncoded, statsSent, statsDropped, statsKeyframes, kbps
+            )
+            lastStatsTime = now
+            statsCaptured = 0
+            statsEncoded = 0
+            statsSent = 0
+            statsDropped = 0
+            statsKeyframes = 0
+            statsBytes = 0
+        }
+        stateLock.unlock()
+
+        if let statsLog {
+            onLog?(statsLog)
+        }
     }
 }

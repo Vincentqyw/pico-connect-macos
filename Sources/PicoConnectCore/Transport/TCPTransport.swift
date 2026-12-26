@@ -19,12 +19,23 @@ public final class BoundedVideoQueue: @unchecked Sendable {
 
     public init() {}
 
+    public var isEmpty: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return items.isEmpty
+    }
+
     @discardableResult
     public func push(_ packet: TransportPacket) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if items.count >= Self.maxPackets || totalBytes + packet.payload.count > Self.maxBytes {
-            return false
+            if let first = items.first, Date().timeIntervalSince(first.enqueuedAt) > Self.staleAgeSeconds {
+                items.removeAll()
+                totalBytes = 0
+            } else {
+                return false
+            }
         }
         totalBytes += packet.payload.count
         items.append(Entry(packet: packet, enqueuedAt: Date()))
@@ -242,14 +253,13 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
     @discardableResult
     public func trySendVideo(channel: UInt8, payload: Data) -> Bool {
         let ok = videoQueue.push(TransportPacket(channel: channel, payload: payload))
-        if ok {
-            ctrlLock.lock()
-            let shouldKick = isReady && !isClosed && !isSending
-            if shouldKick { isSending = true }
-            ctrlLock.unlock()
-            if shouldKick {
-                queue.async { [weak self] in self?.drainNext() }
-            }
+        // Always ensure the drain loop is running (even when push returned false because queue was full)
+        ctrlLock.lock()
+        let shouldKick = isReady && !isClosed && !isSending
+        if shouldKick { isSending = true }
+        ctrlLock.unlock()
+        if shouldKick {
+            queue.async { [weak self] in self?.drainNext() }
         }
         return ok
     }
@@ -276,6 +286,11 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
         // 1. Always prioritize control/RPC/audio packets
         var nextPacket: TransportPacket?
         ctrlLock.lock()
+        if isClosed {
+            isSending = false
+            ctrlLock.unlock()
+            return
+        }
         if !ctrlQueue.isEmpty {
             nextPacket = ctrlQueue.removeFirst()
         }
@@ -299,9 +314,19 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
         }
 
         guard let packet = nextPacket else {
+            // Re-check both queues under ctrlLock before clearing isSending to prevent
+            // a race where trySendVideo/sendControl enqueues right before isSending = false.
+            var shouldContinue = false
             ctrlLock.lock()
-            isSending = false
+            if !isClosed && (!ctrlQueue.isEmpty || !videoQueue.isEmpty) {
+                shouldContinue = true
+            } else {
+                isSending = false
+            }
             ctrlLock.unlock()
+            if shouldContinue {
+                queue.async { [weak self] in self?.drainNext() }
+            }
             return
         }
 

@@ -21,6 +21,10 @@ public final class InputInjector: @unchecked Sendable {
     private var displayBounds: [String: CGRect] = [:]
     private var pressState: PressState?
     private var lastCursorPoint: CGPoint = .zero
+    private var loggedFirstInput = false
+    private var loggedAccessibilityWarning = false
+
+    public var onLog: ((String) -> Void)?
 
     public init() {}
 
@@ -34,7 +38,31 @@ public final class InputInjector: @unchecked Sendable {
         lock.unlock()
     }
 
+    private func noteInputReceived(_ summary: String) {
+        let trusted = Self.hasAccessibilityPermission
+        var shouldLogFirst = false
+        var shouldWarnAccessibility = false
+        lock.lock()
+        if !loggedFirstInput {
+            loggedFirstInput = true
+            shouldLogFirst = true
+        }
+        if !trusted && !loggedAccessibilityWarning {
+            loggedAccessibilityWarning = true
+            shouldWarnAccessibility = true
+        }
+        lock.unlock()
+
+        if shouldLogFirst {
+            onLog?("[Input] Received first remote input: \(summary) (Accessibility=\(trusted))")
+        }
+        if shouldWarnAccessibility {
+            onLog?("[Input] WARNING: Accessibility permission is NOT granted — macOS silently drops CGEvent mouse/keyboard input! Grant permission in System Settings > Privacy & Security > Accessibility.")
+        }
+    }
+
     public func handleMotionEvent(_ event: MotionEventMessage) {
+        noteInputReceived("MotionEvent(display=\(event.displayID), action=\(event.actionEvent))")
         // Scroll actions: Android ACTION_SCROLL (8) or axis 9 (VSCROLL) / 10 (HSCROLL)
         if event.axisValue != 0 && (event.actionEvent == 8 || ((event.actionEvent == 2 || event.actionEvent == 7) && (event.axisType == 9 || event.axisType == 10))) {
             let isHorizontal = event.axisType == 10
@@ -43,19 +71,68 @@ public final class InputInjector: @unchecked Sendable {
             return
         }
 
-        guard let point = mapNormalizedPoint(displayID: event.displayID, x: event.normalizedX, y: event.normalizedY) else {
+        handlePointerAction(
+            displayID: event.displayID,
+            action: event.actionEvent,
+            x: event.normalizedX,
+            y: event.normalizedY,
+            buttons: 0
+        )
+    }
+
+    public func handleMultiMotionEvent(_ event: MultiMotionEventMessage) {
+        noteInputReceived("MultiMotionEvent(display=\(event.displayID), action=\(event.actionMasked), pointers=\(event.pointers.count), buttons=\(event.buttons))")
+        guard let pointer = event.pointers.first else { return }
+        handlePointerAction(
+            displayID: event.displayID,
+            action: event.actionMasked,
+            x: pointer.xNorm,
+            y: pointer.yNorm,
+            buttons: event.buttons
+        )
+    }
+
+    public func handleMultipleTouchEvent(_ event: MultipleTouchEventMessage) {
+        noteInputReceived("MultipleTouchEvent(display=\(event.displayID), count=\(event.events.count))")
+        for touch in event.events {
+            // TouchEvent.eventType: 0=Down, 1=Up, 2=Move, 3=Hover
+            let mappedAction: Int32
+            switch touch.eventType {
+            case 0: mappedAction = 0
+            case 1: mappedAction = 1
+            case 2: mappedAction = 2
+            case 3: mappedAction = 7
+            default: continue
+            }
+            handlePointerAction(
+                displayID: event.displayID,
+                action: mappedAction,
+                x: touch.posX,
+                y: touch.posY,
+                buttons: 0
+            )
+        }
+    }
+
+    private func handlePointerAction(displayID: String, action: Int32, x: Float, y: Float, buttons: Int32) {
+        guard let point = mapNormalizedPoint(displayID: displayID, x: x, y: y) else {
             return
         }
         lastCursorPoint = point
 
-        switch event.actionEvent {
-        case 0, 11: // ACTION_DOWN / ACTION_BUTTON_PRESS
-            pressState = .pending(startTime: Date(), startX: event.normalizedX, startY: event.normalizedY, displayID: event.displayID)
-            postMouse(type: .mouseMoved, point: point, button: .left)
+        switch action {
+        case 0, 5, 11: // ACTION_DOWN / ACTION_POINTER_DOWN / ACTION_BUTTON_PRESS
+            if (buttons & 2) != 0 {
+                postMouse(type: .rightMouseDown, point: point, button: .right)
+                postMouse(type: .rightMouseUp, point: point, button: .right)
+            } else {
+                pressState = .pending(startTime: Date(), startX: x, startY: y, displayID: displayID)
+                postMouse(type: .mouseMoved, point: point, button: .left)
+            }
 
         case 2: // ACTION_MOVE
             if case .pending(_, let sx, let sy, _) = pressState {
-                if abs(event.normalizedX - sx) > Self.pressSlopFraction || abs(event.normalizedY - sy) > Self.pressSlopFraction {
+                if abs(x - sx) > Self.pressSlopFraction || abs(y - sy) > Self.pressSlopFraction {
                     pressState = .dragging
                     postMouse(type: .leftMouseDown, point: point, button: .left)
                 }
@@ -66,7 +143,7 @@ public final class InputInjector: @unchecked Sendable {
                 postMouse(type: .mouseMoved, point: point, button: .left)
             }
 
-        case 1, 12: // ACTION_UP / ACTION_BUTTON_RELEASE
+        case 1, 6, 12: // ACTION_UP / ACTION_POINTER_UP / ACTION_BUTTON_RELEASE
             if case .pending(let startTime, _, _, _) = pressState {
                 pressState = nil
                 let held = Date().timeIntervalSince(startTime)
@@ -94,6 +171,7 @@ public final class InputInjector: @unchecked Sendable {
     }
 
     public func handleInputDeviceEvent(_ event: InputDeviceEventMessage) {
+        noteInputReceived("InputDeviceEvent(type=\(event.type), keycode=\(event.keycode), down=\(event.down))")
         let kind = InputDeviceKind(rawValue: event.type) ?? .none
         switch kind {
         case .mouse:

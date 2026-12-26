@@ -36,8 +36,10 @@ public final class VideoToolboxEncoder: @unchecked Sendable {
     private let lock = NSLock()
     private var forceNextKeyframe = true
     private var encodeStartByPTS: [Int64: UInt64] = [:]
+    private var errorLogCount = 0
 
     public var onEncodedFrame: ((EncodedVideoFrame) -> Void)?
+    public var onLog: ((String) -> Void)?
 
     public init(width: Int, height: Int, codec: VideoCodecType = .hevc, fps: Int = 60, bitrateKbps: Int = 60_000) throws {
         self.width = max(64, width & ~1)
@@ -133,6 +135,9 @@ public final class VideoToolboxEncoder: @unchecked Sendable {
         let shouldForceIDR = forceNextKeyframe
         forceNextKeyframe = false
         let ptsNs = Int64(CMTimeGetSeconds(pts) * 1_000_000_000.0)
+        if encodeStartByPTS.count > 120 {
+            encodeStartByPTS.removeAll(keepingCapacity: true)
+        }
         encodeStartByPTS[ptsNs] = DispatchTime.now().uptimeNanoseconds
         lock.unlock()
 
@@ -142,7 +147,7 @@ public final class VideoToolboxEncoder: @unchecked Sendable {
         }
 
         let duration = CMTime(value: 1, timescale: CMTimeScale(max(1, fps)))
-        VTCompressionSessionEncodeFrame(
+        let submitStatus = VTCompressionSessionEncodeFrame(
             session,
             imageBuffer: pixelBuffer,
             presentationTimeStamp: pts,
@@ -150,8 +155,26 @@ public final class VideoToolboxEncoder: @unchecked Sendable {
             frameProperties: frameProps.isEmpty ? nil : frameProps as CFDictionary,
             infoFlagsOut: nil
         ) { [weak self] status, _, sampleBuffer in
-            guard let self, status == noErr, let sampleBuffer else { return }
+            guard let self else { return }
+            if status != noErr {
+                self.logError("VideoToolbox callback error: OSStatus \(status)")
+                return
+            }
+            guard let sampleBuffer else { return }
             self.handleEncodedSample(sampleBuffer)
+        }
+        if submitStatus != noErr {
+            logError("VTCompressionSessionEncodeFrame failed: OSStatus \(submitStatus)")
+        }
+    }
+
+    private func logError(_ message: String) {
+        lock.lock()
+        errorLogCount += 1
+        let shouldLog = errorLogCount <= 5 || errorLogCount % 60 == 0
+        lock.unlock()
+        if shouldLog {
+            onLog?(message)
         }
     }
 

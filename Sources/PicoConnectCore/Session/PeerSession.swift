@@ -40,6 +40,8 @@ public final class PeerSession: @unchecked Sendable {
     private var desktopSessionID = Data(UUID().uuidString.utf8)
     private var desktopEventStream: EventStreamParam?
     private var activeStreamers: [String: ScreenCaptureStreamer] = [:]
+    private var activeVideoStreamParams: [String: VideoStreamParam] = [:]
+    private var activeAudioStreamParams: [AudioStreamParam] = []
     private var streamIDToDisplay: [Data: String] = [:]
     private var videoChannelToDisplay: [UInt8: String] = [:]
     private var keepAliveTimer: DispatchSourceTimer?
@@ -97,6 +99,9 @@ public final class PeerSession: @unchecked Sendable {
             clipboardBridge.start()
         }
 
+        inputInjector.onLog = { [weak self] msg in
+            self?.log(msg)
+        }
         inputInjector.updateDisplayLayout(displayManager.listDisplays())
         startTimers()
 
@@ -119,6 +124,8 @@ public final class PeerSession: @unchecked Sendable {
 
         let streamers = Array(activeStreamers.values)
         activeStreamers.removeAll()
+        activeVideoStreamParams.removeAll()
+        activeAudioStreamParams.removeAll()
         streamIDToDisplay.removeAll()
         videoChannelToDisplay.removeAll()
         Task {
@@ -625,9 +632,12 @@ public final class PeerSession: @unchecked Sendable {
                     stopStream(displayID: id)
                 }
             }
+            // Notify HMD of remaining active streams (or kStreamingContentNone if none remain)
+            // BEFORE sending StopDisplayStreamingResponse, matching pico-connect-linux.
+            sendCurrentDesktopSessionParam()
             let resp = SimpleResultResponse(requestID: req.requestID, result: .ok)
             sendSwitchEvent(eventType: PicoEventType.stopDisplayStreamingResponse, payload: resp.encode())
-            log("StopDisplayStreamingRequest (stopAll=\(req.stopAllFlag))")
+            log("StopDisplayStreamingRequest (stopAll=\(req.stopAllFlag), remaining=\(activeStreamers.count))")
 
         case PicoEventType.setStreamingSessionParamResponse:
             if let resp = try? SetStreamingSessionParamResponse.decode(from: ev.contents),
@@ -640,7 +650,12 @@ public final class PeerSession: @unchecked Sendable {
                             ?? String(decoding: vs.descriptionBytes, as: UTF8.self)
                         if let streamer = activeStreamers[displayID] ?? activeStreamers.values.first {
                             streamer.retargetChannels(videoChannel: ch)
+                            videoChannelToDisplay = videoChannelToDisplay.filter { $0.value != streamer.displayIDString }
                             videoChannelToDisplay[ch] = streamer.displayIDString
+                            if var stored = activeVideoStreamParams[streamer.displayIDString] {
+                                stored.connectionConfig?.channel = cc.channel
+                                activeVideoStreamParams[streamer.displayIDString] = stored
+                            }
                             log("Retargeted video stream \(displayID) -> HMD channel \(ch)")
                         }
                     }
@@ -650,6 +665,9 @@ public final class PeerSession: @unchecked Sendable {
                         let ch = UInt8(cc.channel)
                         if let streamer = activeStreamers.values.first {
                             streamer.retargetChannels(audioChannel: ch)
+                            if !activeAudioStreamParams.isEmpty {
+                                activeAudioStreamParams[0].connectionConfig?.channel = cc.channel
+                            }
                             log("Retargeted audio stream -> HMD channel \(ch)")
                         }
                     }
@@ -661,9 +679,27 @@ public final class PeerSession: @unchecked Sendable {
                 inputInjector.handleMotionEvent(motion)
             }
 
+        case PicoEventType.multiMotionEvent:
+            if let multi = try? MultiMotionEventMessage.decode(from: ev.contents) {
+                inputInjector.handleMultiMotionEvent(multi)
+            }
+
+        case PicoEventType.multipleTouchEvent:
+            if let touch = try? MultipleTouchEventMessage.decode(from: ev.contents) {
+                inputInjector.handleMultipleTouchEvent(touch)
+            }
+
         case PicoEventType.inputDeviceEvent:
             if let devEv = try? InputDeviceEventMessage.decode(from: ev.contents) {
                 inputInjector.handleInputDeviceEvent(devEv)
+            }
+
+        case PicoEventType.pchActiveEvent:
+            if let pch = try? PCHActiveEventMessage.decode(from: ev.contents), pch.active {
+                // Unsolicited PCHActiveEvent(active=true) puts HMD in PREPARE state; cancel it cleanly.
+                let cancel = PCHRequestEventMessage(cursorScreenObjectID: 1, mousePositionX: 0.5, mousePositionY: 0.5, active: false)
+                sendSwitchEvent(eventType: PicoEventType.pchRequestEvent, payload: cancel.encode())
+                log("Received unsolicited PCHActiveEvent(active=true) -> sent PCHRequestEvent(active=false)")
             }
 
         case PicoEventType.clipboardUpdateEvent:
@@ -689,7 +725,8 @@ public final class PeerSession: @unchecked Sendable {
              "DeviceBatteryVolumesEvent",
              "DesktopStreamingHmdEvent",
              "ControllerStateEvent",
-             "ControllerButtonEvent":
+             "ControllerButtonEvent",
+             PicoEventType.xrShellInputButtonEvent:
             // Periodic HMD telemetry; ignore silently to keep console logs readable.
             break
 
@@ -712,6 +749,37 @@ public final class PeerSession: @unchecked Sendable {
         return ch
     }
 
+    private func sendCurrentDesktopSessionParam() {
+        // Ensure desktop EventStream exists (PICO headsets require `event_streams.len() == 1`)
+        if desktopEventStream == nil {
+            let evCh = allocMediaChannel()
+            desktopEventStream = EventStreamParam(
+                streamID: Data(UUID().uuidString.utf8),
+                connectionConfig: ConnectionConfig(connectionType: 2, direction: 3, channel: UInt32(evCh))
+            )
+        }
+
+        let sortedKeys = activeVideoStreamParams.keys.sorted()
+        let allVideos = sortedKeys.compactMap { activeVideoStreamParams[$0] }
+
+        var sp = SessionParam()
+        sp.sessionID = desktopSessionID
+        sp.descriptionBytes = Data("desktop".utf8)
+        sp.connectionType = 2
+        sp.audioStreams = allVideos.isEmpty ? [] : activeAudioStreamParams
+        sp.videoStreams = allVideos
+        if let es = desktopEventStream {
+            sp.eventStreams = [es]
+        }
+
+        var setReq = SetStreamingSessionParamRequest()
+        setReq.requestID = Data(UUID().uuidString.utf8)
+        setReq.contentType = allVideos.isEmpty ? 0 : 1 // 0=kStreamingContentNone, 1=kStreamingContentDesktop
+        setReq.sessionParam = sp
+        setReq.configJson = Data(connectionConfigJSON().utf8)
+        sendSwitchEvent(eventType: PicoEventType.setStreamingSessionParamRequest, payload: setReq.encode())
+    }
+
     private func startDesktopStreaming(request: StartDisplayStreamingRequest, responseEventType: String) {
         let requestedParams: [DisplayStreamingParam] = request.streamingParams.isEmpty
             ? {
@@ -722,8 +790,6 @@ public final class PeerSession: @unchecked Sendable {
             : request.streamingParams
 
         var appliedParams: [DisplayStreamingParam] = []
-        var videoStreamParams: [VideoStreamParam] = []
-        var audioStreamParams: [AudioStreamParam] = []
         var newlyStarted: [(MacDisplayDescriptor, ScreenCaptureStreamer, Int, Int, Int, Int, VideoCodecType, Bool)] = []
 
         for reqParam in requestedParams {
@@ -734,7 +800,7 @@ public final class PeerSession: @unchecked Sendable {
             stopStream(displayID: target.displayIDString)
 
             let vch = allocMediaChannel()
-            let includeAudio = config.enableAudioStreaming && activeStreamers.isEmpty && audioStreamParams.isEmpty
+            let includeAudio = config.enableAudioStreaming && activeAudioStreamParams.isEmpty
             let ach: UInt8? = includeAudio ? allocMediaChannel() : nil
 
             let reqW = Int(reqParam.resolution?.width ?? 0)
@@ -766,7 +832,7 @@ public final class PeerSession: @unchecked Sendable {
             vs.renderHeight = Int32(height)
             vs.effectiveWidth = Int32(width)
             vs.effectiveHeight = Int32(height)
-            videoStreamParams.append(vs)
+            activeVideoStreamParams[target.displayIDString] = vs
 
             if let ach {
                 let spk = AudioStreamParam(
@@ -775,7 +841,7 @@ public final class PeerSession: @unchecked Sendable {
                     connectionConfig: ConnectionConfig(connectionType: 2, direction: 1, channel: UInt32(ach)),
                     packageConfig: PackageConfig(packetType: 3)
                 )
-                audioStreamParams.append(spk)
+                activeAudioStreamParams = [spk]
             }
 
             let packetFormat: VideoPacketFormat = config.protocolFlavor.usesLegacy48ByteVideoHeader
@@ -792,7 +858,7 @@ public final class PeerSession: @unchecked Sendable {
                 self?.log(msg)
             }
             streamer.onVideoPacket = { [weak self] ch, payload in
-                _ = self?.connection.trySendVideo(channel: ch, payload: payload)
+                self?.connection.trySendVideo(channel: ch, payload: payload) ?? false
             }
             streamer.onAudioPacket = { [weak self] ch, pcm in
                 _ = self?.connection.trySendAudio(channel: ch, payload: pcm)
@@ -812,31 +878,8 @@ public final class PeerSession: @unchecked Sendable {
             appliedParams.append(applied)
         }
 
-        // Ensure desktop EventStream exists (PICO headsets require `event_streams.len() == 1`)
-        if desktopEventStream == nil {
-            let evCh = allocMediaChannel()
-            desktopEventStream = EventStreamParam(
-                streamID: Data(UUID().uuidString.utf8),
-                connectionConfig: ConnectionConfig(connectionType: 2, direction: 3, channel: UInt32(evCh))
-            )
-        }
-
-        // Send `SetStreamingSessionParamRequest` BEFORE replying `StartDisplayStreamingResponse`
-        var sp = SessionParam()
-        sp.sessionID = desktopSessionID
-        sp.descriptionBytes = Data("desktop".utf8)
-        sp.connectionType = 2
-        sp.audioStreams = audioStreamParams
-        sp.videoStreams = videoStreamParams
-        if let es = desktopEventStream {
-            sp.eventStreams = [es]
-        }
-        var setReq = SetStreamingSessionParamRequest()
-        setReq.requestID = Data(UUID().uuidString.utf8)
-        setReq.contentType = 1 // kStreamingContentDesktop
-        setReq.sessionParam = sp
-        setReq.configJson = Data(connectionConfigJSON().utf8)
-        sendSwitchEvent(eventType: PicoEventType.setStreamingSessionParamRequest, payload: setReq.encode())
+        // Send full `SetStreamingSessionParamRequest` (preserving ALL active displays) BEFORE replying `StartDisplayStreamingResponse`
+        sendCurrentDesktopSessionParam()
 
         let resp = DisplayStreamingResponse(
             requestID: request.requestID,
@@ -868,6 +911,10 @@ public final class PeerSession: @unchecked Sendable {
     private func stopStream(displayID: String) {
         let key = displayID.isEmpty ? activeStreamers.keys.first : displayID
         guard let k = key, let streamer = activeStreamers.removeValue(forKey: k) else { return }
+        activeVideoStreamParams.removeValue(forKey: k)
+        if activeStreamers.isEmpty {
+            activeAudioStreamParams.removeAll()
+        }
         videoChannelToDisplay = videoChannelToDisplay.filter { $0.value != k }
         streamIDToDisplay = streamIDToDisplay.filter { $0.value != k }
         Task {
@@ -879,6 +926,8 @@ public final class PeerSession: @unchecked Sendable {
     private func stopAllStreams() {
         let all = Array(activeStreamers.values)
         activeStreamers.removeAll()
+        activeVideoStreamParams.removeAll()
+        activeAudioStreamParams.removeAll()
         videoChannelToDisplay.removeAll()
         streamIDToDisplay.removeAll()
         Task {

@@ -1956,3 +1956,222 @@ public struct InputDeviceEventMessage: ProtoMessage {
         return msg
     }
 }
+
+/// `ps_rpc.pico_connect.MultiMotionPointer` (`desktop.proto`):
+/// `pointer_id=1, x_norm=2, y_norm=3, tool_type=4, pressure=5`
+public struct MultiMotionPointer: ProtoMessage {
+    public var pointerID: Int32 = 0
+    public var xNorm: Float = 0
+    public var yNorm: Float = 0
+    public var toolType: Int32 = 0
+    public var pressure: Float = 0
+
+    public init() {}
+
+    public func encode() -> Data {
+        var w = ProtoWriter()
+        w.writeInt32(field: 1, pointerID)
+        w.writeFloat(field: 2, xNorm)
+        w.writeFloat(field: 3, yNorm)
+        w.writeInt32(field: 4, toolType)
+        w.writeFloat(field: 5, pressure)
+        return w.data
+    }
+
+    public static func decode(from data: Data) throws -> MultiMotionPointer {
+        var r = ProtoReader(data)
+        var msg = MultiMotionPointer()
+        while let (field, wt) = try r.readTag() {
+            switch field {
+            case 1: msg.pointerID = try r.readInt32()
+            case 2: msg.xNorm = try r.readFloat()
+            case 3: msg.yNorm = try r.readFloat()
+            case 4: msg.toolType = try r.readInt32()
+            case 5: msg.pressure = try r.readFloat()
+            default: try r.skip(wireType: wt)
+            }
+        }
+        return msg
+    }
+}
+
+/// `ps_rpc.pico_connect.MultiMotionEvent` (`desktop.proto`):
+/// `display_id=101, timestamp_ms=102, source=103, action_masked=201, action_index=202,
+///  pointer_count=203, repeated MultiMotionPointer pointers=204, buttons=301`
+public struct MultiMotionEventMessage: ProtoMessage {
+    public var displayID: String = ""
+    public var timestampMs: Int64 = 0
+    public var source: Int32 = 0
+    public var actionMasked: Int32 = 0
+    public var actionIndex: Int32 = 0
+    public var pointerCount: Int32 = 0
+    public var pointers: [MultiMotionPointer] = []
+    public var buttons: Int32 = 0
+
+    public init() {}
+
+    public func encode() -> Data {
+        var w = ProtoWriter()
+        w.writeString(field: 101, displayID)
+        w.writeInt64(field: 102, timestampMs)
+        w.writeInt32(field: 103, source)
+        w.writeInt32(field: 201, actionMasked)
+        w.writeInt32(field: 202, actionIndex)
+        w.writeInt32(field: 203, pointerCount)
+        for p in pointers { w.writeMessage(field: 204, p) }
+        w.writeInt32(field: 301, buttons)
+        return w.data
+    }
+
+    public static func decode(from data: Data) throws -> MultiMotionEventMessage {
+        var r = ProtoReader(data)
+        var msg = MultiMotionEventMessage()
+        while let (field, wt) = try r.readTag() {
+            switch field {
+            case 101: msg.displayID = try r.readString()
+            case 102: msg.timestampMs = try r.readInt64()
+            case 103: msg.source = try r.readInt32()
+            case 201: msg.actionMasked = try r.readInt32()
+            case 202: msg.actionIndex = try r.readInt32()
+            case 203: msg.pointerCount = try r.readInt32()
+            case 204: msg.pointers.append(try MultiMotionPointer.decode(from: r.readBytes()))
+            case 301: msg.buttons = try r.readInt32()
+            default: try r.skip(wireType: wt)
+            }
+        }
+        return msg
+    }
+}
+
+/// `ps_rpc.pico_connect.TouchEvent` (`desktop.proto`):
+/// `timestamp=1, event_type=2 (0=Down, 1=Up, 2=Move, 3=Hover), pos_x=3, pos_y=4`
+public struct TouchEventMessage: ProtoMessage {
+    public var timestamp: UInt64 = 0
+    public var eventType: Int32 = 0
+    public var posX: Float = 0
+    public var posY: Float = 0
+
+    public init() {}
+
+    public func encode() -> Data {
+        var w = ProtoWriter()
+        w.writeUInt64(field: 1, timestamp)
+        w.writeInt32(field: 2, eventType)
+        w.writeFloat(field: 3, posX)
+        w.writeFloat(field: 4, posY)
+        return w.data
+    }
+
+    public static func decode(from data: Data) throws -> TouchEventMessage {
+        var r = ProtoReader(data)
+        var msg = TouchEventMessage()
+        while let (field, wt) = try r.readTag() {
+            switch field {
+            case 1: msg.timestamp = try r.readUInt64()
+            case 2: msg.eventType = try r.readInt32()
+            case 3: msg.posX = try r.readFloat()
+            case 4: msg.posY = try r.readFloat()
+            default: try r.skip(wireType: wt)
+            }
+        }
+        return msg
+    }
+}
+
+/// `ps_rpc.pico_connect.MultipleTouchEvent` (`desktop.proto`):
+/// `repeated TouchEvent events=1, string display_id=2`
+public struct MultipleTouchEventMessage: ProtoMessage {
+    public var events: [TouchEventMessage] = []
+    public var displayID: String = ""
+
+    public init() {}
+
+    public func encode() -> Data {
+        var w = ProtoWriter()
+        for ev in events { w.writeMessage(field: 1, ev) }
+        w.writeString(field: 2, displayID)
+        return w.data
+    }
+
+    public static func decode(from data: Data) throws -> MultipleTouchEventMessage {
+        var r = ProtoReader(data)
+        var msg = MultipleTouchEventMessage()
+        while let (field, wt) = try r.readTag() {
+            switch field {
+            case 1: msg.events.append(try TouchEventMessage.decode(from: r.readBytes()))
+            case 2: msg.displayID = try r.readString()
+            default: try r.skip(wireType: wt)
+            }
+        }
+        return msg
+    }
+}
+
+/// `ps_rpc.pico_connect.PCHActiveEvent` (`pico_connect.proto`): `active=1, show_cursor=2`
+public struct PCHActiveEventMessage: ProtoMessage {
+    public var active: Bool = false
+    public var showCursor: Bool = false
+
+    public init() {}
+
+    public func encode() -> Data {
+        var w = ProtoWriter()
+        w.writeBool(field: 1, active)
+        w.writeBool(field: 2, showCursor)
+        return w.data
+    }
+
+    public static func decode(from data: Data) throws -> PCHActiveEventMessage {
+        var r = ProtoReader(data)
+        var msg = PCHActiveEventMessage()
+        while let (field, wt) = try r.readTag() {
+            switch field {
+            case 1: msg.active = try r.readBool()
+            case 2: msg.showCursor = try r.readBool()
+            default: try r.skip(wireType: wt)
+            }
+        }
+        return msg
+    }
+}
+
+/// `ps_rpc.pico_connect.PCHRequestEvent` (`pico_connect.proto`):
+/// `cursor_screen_object_id=1, mouse_position_x=2, mouse_position_y=3, active=4`
+public struct PCHRequestEventMessage: ProtoMessage {
+    public var cursorScreenObjectID: UInt64 = 1
+    public var mousePositionX: Float = 0.5
+    public var mousePositionY: Float = 0.5
+    public var active: Bool = false
+
+    public init() {}
+    public init(cursorScreenObjectID: UInt64 = 1, mousePositionX: Float = 0.5, mousePositionY: Float = 0.5, active: Bool = false) {
+        self.cursorScreenObjectID = cursorScreenObjectID
+        self.mousePositionX = mousePositionX
+        self.mousePositionY = mousePositionY
+        self.active = active
+    }
+
+    public func encode() -> Data {
+        var w = ProtoWriter()
+        w.writeUInt64(field: 1, cursorScreenObjectID)
+        w.writeFloat(field: 2, mousePositionX)
+        w.writeFloat(field: 3, mousePositionY)
+        w.writeBool(field: 4, active, omitDefault: false)
+        return w.data
+    }
+
+    public static func decode(from data: Data) throws -> PCHRequestEventMessage {
+        var r = ProtoReader(data)
+        var msg = PCHRequestEventMessage()
+        while let (field, wt) = try r.readTag() {
+            switch field {
+            case 1: msg.cursorScreenObjectID = try r.readUInt64()
+            case 2: msg.mousePositionX = try r.readFloat()
+            case 3: msg.mousePositionY = try r.readFloat()
+            case 4: msg.active = try r.readBool()
+            default: try r.skip(wireType: wt)
+            }
+        }
+        return msg
+    }
+}

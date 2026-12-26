@@ -33,7 +33,7 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         protocolFlavor: ProtocolFlavor = .auto,
         enableClipboardSync: Bool = true,
         enableAudioStreaming: Bool = true,
-        enablePCH: Bool = true,
+        enablePCH: Bool = false,
         autoAcceptConnections: Bool = true,
         createVirtualDisplayOnStart: Bool = false,
         virtualDisplayWidth: Int = 1920,
