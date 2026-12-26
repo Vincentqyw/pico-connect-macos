@@ -683,6 +683,16 @@ public final class PeerSession: @unchecked Sendable {
             )
             sendSwitchEvent(eventType: PicoEventType.getSteamVRStateResponse, payload: resp.encode())
 
+        case "UpdateDesktopStreamingStatisticsEvent",
+             "UpdateStreamingStatisticsEvent",
+             "DynamicCommandEvent",
+             "DeviceBatteryVolumesEvent",
+             "DesktopStreamingHmdEvent",
+             "ControllerStateEvent",
+             "ControllerButtonEvent":
+            // Periodic HMD telemetry; ignore silently to keep console logs readable.
+            break
+
         default:
             log("Unhandled Switch event: \(shortType) (\(ev.contents.count) bytes)")
         }
@@ -768,13 +778,19 @@ public final class PeerSession: @unchecked Sendable {
                 audioStreamParams.append(spk)
             }
 
+            let packetFormat: VideoPacketFormat = config.protocolFlavor.usesLegacy48ByteVideoHeader
+                ? .dynamicLegacy
+                : .dynamicExtension
             let streamer = ScreenCaptureStreamer(
                 displayID: target.cgDisplayID,
                 displayIDString: target.displayIDString,
                 videoChannel: vch,
                 audioChannel: ach,
-                useLegacyHeader: config.protocolFlavor.usesLegacy48ByteVideoHeader
+                packetFormat: packetFormat
             )
+            streamer.onLog = { [weak self] msg in
+                self?.log(msg)
+            }
             streamer.onVideoPacket = { [weak self] ch, payload in
                 _ = self?.connection.trySendVideo(channel: ch, payload: payload)
             }

@@ -114,6 +114,37 @@ public struct PicoDynamicHeader: Equatable, Sendable {
         return out
     }
 
+    /// Encode desktop `PICODynamicExtensionPacket` (`kDynamicExtension = 4`) matching
+    /// `pico-connect-linux/src/desktop/capture.rs::package_desktop_au`:
+    /// - `ext_type = 2` (`TimeStatics`, 24 bytes: 3x be64 ns)
+    /// - `ext_type = 3` (`CodecInfo`, 16 bytes: 2x be64 ms)
+    public static func encodeDesktopDynamicExtension(
+        frameIndex: UInt32,
+        timestampNs: Int64,
+        timestampMs: Int64,
+        encodeDurationMs: Int64 = 0,
+        payload: Data
+    ) -> Data {
+        var timeStatics = Data(capacity: 24)
+        appendBE64(&timeStatics, UInt64(bitPattern: timestampNs))
+        appendBE64(&timeStatics, UInt64(bitPattern: timestampNs))
+        appendBE64(&timeStatics, 0)
+
+        var codecInfo = Data(capacity: 16)
+        let startMs = timestampMs &- max(0, encodeDurationMs)
+        appendBE64(&codecInfo, UInt64(bitPattern: startMs))
+        appendBE64(&codecInfo, UInt64(bitPattern: timestampMs))
+
+        return encodeDynamicExtension(
+            frameIndex: frameIndex,
+            extensions: [
+                (type: 2, data: timeStatics),
+                (type: 3, data: codecInfo),
+            ],
+            payload: payload
+        )
+    }
+
     /// Reverse keyframe feedback packet sent by HMD on the video channel (`[0xBD, 0x01]`).
     public static let keyframeRequestBytes = Data([0xBD, 0x01])
 

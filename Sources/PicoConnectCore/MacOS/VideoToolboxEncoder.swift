@@ -233,9 +233,16 @@ public final class VideoToolboxEncoder: @unchecked Sendable {
             let naluLen = Int(UInt32(bigEndian: naluLenBE))
             offset += 4
             guard naluLen > 0, offset + naluLen <= totalLength else { break }
-            annexB.append(startCode)
             let u8Ptr = UnsafeRawPointer(rawPtr.advanced(by: offset)).assumingMemoryBound(to: UInt8.self)
-            annexB.append(u8Ptr, count: naluLen)
+            // Skip Access Unit Delimiters (H.265 NAL type 35, H.264 NAL type 9):
+            // PICO headsets inspect the first NAL to detect keyframes and drop frames with leading AUDs.
+            let firstByte = u8Ptr.pointee
+            let isAUD = (codec == .hevc && ((firstByte >> 1) & 0x3F) == 35)
+                || (codec == .avc && (firstByte & 0x1F) == 9)
+            if !isAUD {
+                annexB.append(startCode)
+                annexB.append(u8Ptr, count: naluLen)
+            }
             offset += naluLen
         }
 
