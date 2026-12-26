@@ -148,6 +148,7 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
     private let videoQueue = BoundedVideoQueue()
     private let ctrlLock = NSLock()
     private var ctrlQueue: [TransportPacket] = []
+    private var isReady = false
     private var isSending = false
     private var isClosed = false
 
@@ -167,9 +168,29 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
             guard let self else { return }
             switch state {
             case .ready:
+                let beginDrain = {
+                    self.ctrlLock.lock()
+                    self.isReady = true
+                    let shouldKick = !self.isClosed && !self.isSending && !self.ctrlQueue.isEmpty
+                    if shouldKick { self.isSending = true }
+                    self.ctrlLock.unlock()
+                    if shouldKick {
+                        self.drainNext()
+                    }
+                }
                 if let token = sendPRC1Token {
+                    // Always send 17-byte PRC1 hello BEFORE draining any queued Channel 0 RPCs!
                     let hello = PacketFraming.encodeReconnectHello(token: token)
-                    self.connection.send(content: hello, completion: .contentProcessed { _ in })
+                    self.connection.send(content: hello, completion: .contentProcessed { [weak self] err in
+                        guard let self else { return }
+                        if let err {
+                            self.close(error: err)
+                            return
+                        }
+                        beginDrain()
+                    })
+                } else {
+                    beginDrain()
                 }
                 self.receiveLoop()
             case .failed(let error):
@@ -191,7 +212,7 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
             return
         }
         ctrlQueue.append(TransportPacket(channel: channel, payload: payload))
-        let shouldKick = !isSending
+        let shouldKick = isReady && !isSending
         if shouldKick { isSending = true }
         ctrlLock.unlock()
         if shouldKick {
@@ -208,7 +229,7 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
             return false
         }
         ctrlQueue.append(TransportPacket(channel: channel, payload: payload))
-        let shouldKick = !isSending
+        let shouldKick = isReady && !isSending
         if shouldKick { isSending = true }
         ctrlLock.unlock()
         if shouldKick {
@@ -223,7 +244,7 @@ public final class PeerConnection: PeerTransport, @unchecked Sendable {
         let ok = videoQueue.push(TransportPacket(channel: channel, payload: payload))
         if ok {
             ctrlLock.lock()
-            let shouldKick = !isClosed && !isSending
+            let shouldKick = isReady && !isClosed && !isSending
             if shouldKick { isSending = true }
             ctrlLock.unlock()
             if shouldKick {

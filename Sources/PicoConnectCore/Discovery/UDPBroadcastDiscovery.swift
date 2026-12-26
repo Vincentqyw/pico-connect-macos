@@ -113,6 +113,35 @@ public final class UDPBroadcastDiscovery: @unchecked Sendable {
         return fd
     }
 
+    private func directedBroadcastAddresses() -> [in_addr] {
+        var results: [in_addr] = []
+        var seen: Set<UInt32> = []
+        var ifap: UnsafeMutablePointer<ifaddrs>?
+        if getifaddrs(&ifap) == 0, let first = ifap {
+            defer { freeifaddrs(first) }
+            var cur: UnsafeMutablePointer<ifaddrs>? = first
+            while let ifa = cur {
+                let flags = Int32(ifa.pointee.ifa_flags)
+                let isUp = (flags & IFF_UP) != 0
+                let isLoopback = (flags & IFF_LOOPBACK) != 0
+                let hasBcast = (flags & IFF_BROADCAST) != 0
+                if isUp, !isLoopback, hasBcast,
+                   let sa = ifa.pointee.ifa_addr, sa.pointee.sa_family == sa_family_t(AF_INET),
+                   let dst = ifa.pointee.ifa_dstaddr, dst.pointee.sa_family == sa_family_t(AF_INET) {
+                    let bcastAddr = dst.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+                    if bcastAddr.s_addr != 0, seen.insert(bcastAddr.s_addr).inserted {
+                        results.append(bcastAddr)
+                    }
+                }
+                cur = ifa.pointee.ifa_next
+            }
+        }
+        if seen.insert(INADDR_BROADCAST).inserted {
+            results.append(in_addr(s_addr: INADDR_BROADCAST))
+        }
+        return results
+    }
+
     private func sendBroadcastAnnouncement() {
         guard let sendFD = sockets.first else { return }
         let msg = BroadcastMessage(
@@ -121,19 +150,22 @@ public final class UDPBroadcastDiscovery: @unchecked Sendable {
             port: UInt32(tcpPort)
         )
         let payload = msg.encode()
+        let targets = directedBroadcastAddresses()
 
-        for port in Self.broadcastPorts {
-            var dest = sockaddr_in()
-            dest.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-            dest.sin_family = sa_family_t(AF_INET)
-            dest.sin_port = port.bigEndian
-            dest.sin_addr = in_addr(s_addr: INADDR_BROADCAST)
+        for bcastAddr in targets {
+            for port in Self.broadcastPorts {
+                var dest = sockaddr_in()
+                dest.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                dest.sin_family = sa_family_t(AF_INET)
+                dest.sin_port = port.bigEndian
+                dest.sin_addr = bcastAddr
 
-            payload.withUnsafeBytes { rawBuf in
-                guard let base = rawBuf.baseAddress else { return }
-                withUnsafePointer(to: &dest) {
-                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                        _ = Darwin.sendto(sendFD, base, payload.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                payload.withUnsafeBytes { rawBuf in
+                    guard let base = rawBuf.baseAddress else { return }
+                    withUnsafePointer(to: &dest) {
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                            _ = Darwin.sendto(sendFD, base, payload.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+                        }
                     }
                 }
             }

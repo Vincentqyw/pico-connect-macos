@@ -20,21 +20,23 @@ public struct MacDisplayDescriptor: Equatable, Sendable {
         info.displayID = displayIDString
         info.displayType = isVirtual ? DisplayInfo.typeVirtual : DisplayInfo.typePhysical
         info.displayName = name
+        info.refreshRateKhz = Int32((refreshRate * 1000.0).rounded())
         info.isPrimary = isPrimary
+        info.connected = true
+        info.capturable = true
         info.originX = Float(bounds.origin.x)
         info.originY = Float(bounds.origin.y)
         info.currentResolution = DisplayResolution(
             width: Float(pixelWidth),
             height: Float(pixelHeight),
-            scale: Float(scale)
+            scale: scale
         )
         info.supportedResolutions = [
-            DisplayResolution(width: Float(pixelWidth), height: Float(pixelHeight), scale: Float(scale)),
+            DisplayResolution(width: Float(pixelWidth), height: Float(pixelHeight), scale: scale),
             DisplayResolution(width: 2560, height: 1440, scale: 1.0),
             DisplayResolution(width: 1920, height: 1080, scale: 1.0),
             DisplayResolution(width: 1280, height: 720, scale: 1.0),
         ]
-        info.refreshRate = Float(refreshRate)
         return info
     }
 }

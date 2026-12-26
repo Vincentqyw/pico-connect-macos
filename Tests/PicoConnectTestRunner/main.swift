@@ -39,12 +39,11 @@ runTest("ProtoWire.BroadcastMessageRoundtrip") {
 runTest("ProtoWire.ConnectPeerServiceReqRoundtrip") {
     let req = ConnectPeerServiceReq(
         deviceInfo: PeerDeviceInfo(
-            deviceID: "xre_deadbeef", deviceName: "MacBook Pro", deviceOSType: "macOS",
-            deviceOSVersion: "15.2", productName: "Mac",
-            appInfo: AppInfo(platformType: "darwin", appVersionCode: 10, appVersionName: "20.6.7.8")
+            deviceID: "xre_deadbeef", deviceName: "MacBook Pro", deviceOSType: "macOS", deviceVersion: "15.2"
         ),
-        serviceInfo: ServiceInfo(),
-        connectionID: "conn-001"
+        serviceInfo: ServiceInfo(serviceID: "xre_12345678"),
+        connectionID: "conn-001",
+        telemetryTraceID: "trace-001"
     )
     expect(try ConnectPeerServiceReq.decode(from: req.encode()) == req, "ConnectPeerServiceReq roundtrip mismatch")
 }
@@ -54,21 +53,23 @@ runTest("ProtoWire.DisplayListRoundtrip") {
     d.displayID = "1"
     d.displayType = DisplayInfo.typePhysical
     d.displayName = "Built-in Retina Display"
+    d.refreshRateKhz = 120_000
     d.isPrimary = true
+    d.connected = true
+    d.capturable = true
     d.currentResolution = DisplayResolution(width: 3024, height: 1964, scale: 2.0)
-    d.refreshRate = 120.0
-    let list = DisplayListEvent(displays: [d])
-    expect(try DisplayListEvent.decode(from: list.encode()) == list, "DisplayListEvent roundtrip mismatch")
+    let list = UpdateDisplayLayoutEvent(displays: [d])
+    expect(try UpdateDisplayLayoutEvent.decode(from: list.encode()) == list, "UpdateDisplayLayoutEvent roundtrip mismatch")
 }
 
 runTest("ProtoWire.NegativeInt32AndUnknownFieldSkip") {
-    let resp = GenericEventResponse(result: -1, reason: Reason(resultCode: -42, descriptionText: "Denied"))
+    let resp = SimpleResultResponse(requestID: "req-1", result: Reason(resultCode: -42, descriptionText: "Denied"))
     var raw = resp.encode()
     var extra = ProtoWriter()
     extra.writeUInt64(field: 99, 123456789)
     raw.append(extra.data)
-    let decoded = try GenericEventResponse.decode(from: raw)
-    expect(decoded.result == -1 && decoded.reason?.resultCode == -42, "Negative/unknown field decode failed")
+    let decoded = try SimpleResultResponse.decode(from: raw)
+    expect(decoded.requestID == "req-1" && decoded.result?.resultCode == -42, "Negative/unknown field decode failed")
 }
 
 runTest("Framing.IncrementalDecode") {
@@ -100,7 +101,7 @@ runTest("RpcWire.AllKindsRoundtrip") {
         .raw(Data([1, 2, 3])),
         .notify(cmdID: 202, body: Data("evt".utf8)),
         .request(RpcRequest(cmdID: 101, requestID: 7, body: Data([9, 8]))),
-        .response(RpcResponse(cmdID: 101, requestID: 7, result: 0, body: Data([4, 5]))),
+        .response(RpcResponse(requestID: 7, errorCode: 0, body: Data([4, 5]))),
     ]
     for c in cases {
         expect(try RpcPacket.decode(c.encode()) == c, "RpcPacket roundtrip mismatch")
@@ -154,34 +155,46 @@ runTest("SessionEndToEnd.HandshakeAndSwitchChannelAndSteamVRProbe") {
     hmd.onPacket = { packet in
         if packet.channel == TransportConstants.channelRPCMain, let rpc = try? RpcPacket.decode(packet.payload) {
             switch rpc {
-            case .response(let resp) where resp.cmdID == Channel0CmdID.connectPeerService:
-                let alloc = AllocateSwitchChannelEvent(switchType: "PICOConnect", channelID: UInt32(hmdSwitch))
-                let ev = EventMessage(eventType: PicoEventType.allocateSwitchChannel, payload: alloc.encode(), id: "a1")
-                let req = RpcRequest(cmdID: Channel0CmdID.processServiceRequest, requestID: 2, body: ev.encode())
-                hmd.sendControl(channel: 0, payload: RpcPacket.encodeRequest(req))
+            case .response(let resp):
+                if let connectResp = try? ConnectPeerServiceResp.decode(from: resp.body),
+                   connectResp.deviceInfo != nil {
+                    let alloc = AllocateSwitchChannelEvent(switchType: "PICOConnect", channelID: Int32(hmdSwitch))
+                    let ev = EventMessage(eventType: PicoEventType.allocateSwitchChannel, contents: alloc.encode())
+                    let req = RpcRequest(cmdID: Channel0CmdID.processServiceRequest, requestID: 2, body: ev.encode())
+                    hmd.sendControl(channel: 0, payload: RpcPacket.encodeRequest(req))
+                }
             case .request(let req) where req.cmdID == Channel0CmdID.processServiceRequest:
                 if let ev = try? EventMessage.decode(from: req.body),
-                   let alloc = try? AllocateSwitchChannelEvent.decode(from: ev.payload) {
+                   let alloc = try? AllocateSwitchChannelEvent.decode(from: ev.contents) {
                     srvSwitch = UInt8(alloc.channelID)
                 }
-                hmd.sendControl(channel: 0, payload: RpcPacket.encodeResponse(RpcResponse(cmdID: req.cmdID, requestID: req.requestID, result: 0)))
+                hmd.sendControl(channel: 0, payload: RpcPacket.encodeResponse(RpcResponse(requestID: req.requestID, errorCode: 0)))
             default:
                 break
             }
         } else if packet.channel == hmdSwitch, let ev = try? EventMessage.decode(from: packet.payload) {
             switch ev.eventType {
             case PicoEventType.resetConnectPermission:
-                if let r = try? ResetConnectPermissionEvent.decode(from: ev.payload), r.reason?.resultCode == 0x100003FD {
+                if let r = try? ResetConnectPermissionEvent.decode(from: ev.contents),
+                   r.reason?.resultCode == 0x1000_03FD,
+                   r.stateType == 1 {
                     gotResetPerm = true
                 }
-                hmd.sendControl(channel: srvSwitch, payload: EventMessage(eventType: PicoEventType.applyConnectPermissionRequest, id: "p1").encode())
-                hmd.sendControl(channel: srvSwitch, payload: EventMessage(eventType: PicoEventType.getSteamVRStateRequest, id: "v1").encode())
+                let permReq = ApplyConnectPermissionRequest(
+                    deviceInfo: PeerDeviceInfo(deviceID: "pico_hmd_01", deviceName: "swan", deviceOSType: "Android", deviceVersion: "14")
+                )
+                hmd.sendControl(channel: srvSwitch, payload: EventMessage(eventType: PicoEventType.applyConnectPermissionRequest, contents: permReq.encode()).encode())
+                hmd.sendControl(channel: srvSwitch, payload: EventMessage(eventType: PicoEventType.getSteamVRStateRequest, contents: SimpleRequestID(requestID: "v1").encode()).encode())
             case PicoEventType.applyConnectPermissionResponse:
-                if let r = try? GenericEventResponse.decode(from: ev.payload), r.result == 0 {
+                if let r = try? ApplyConnectPermissionResponse.decode(from: ev.contents),
+                   r.result?.resultCode == 0,
+                   r.appInfo?.appVersionCode == 10,
+                   !r.configJsonString.isEmpty {
                     gotApplyPermOK = true
                 }
             case PicoEventType.getSteamVRStateResponse:
-                if let r = try? GenericEventResponse.decode(from: ev.payload), r.result == -1 {
+                if let r = try? GetSteamVRStateResponse.decode(from: ev.contents),
+                   r.result?.resultCode == -1 {
                     gotSteamVRUnsupported = true
                     doneSem.signal()
                 }
@@ -192,8 +205,8 @@ runTest("SessionEndToEnd.HandshakeAndSwitchChannelAndSteamVRProbe") {
     }
 
     let connectReq = ConnectPeerServiceReq(
-        deviceInfo: PeerDeviceInfo(deviceID: "pico_hmd_01", deviceName: "PICO 4 Ultra", deviceOSType: "Android", productName: "A9210"),
-        serviceInfo: ServiceInfo(),
+        deviceInfo: PeerDeviceInfo(deviceID: "pico_hmd_01", deviceName: "swan", deviceOSType: "Android", deviceVersion: "14"),
+        serviceInfo: ServiceInfo(serviceID: "hmd_12345678", serviceType: 0),
         connectionID: "loopback-1"
     )
     hmd.sendControl(channel: 0, payload: RpcPacket.encodeRequest(RpcRequest(cmdID: Channel0CmdID.connectPeerService, requestID: 1, body: connectReq.encode())))

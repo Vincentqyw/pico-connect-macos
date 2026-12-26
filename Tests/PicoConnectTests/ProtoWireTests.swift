@@ -19,16 +19,16 @@ final class ProtoWireTests: XCTestCase {
                 deviceID: "xre_deadbeef",
                 deviceName: "MacBook Pro",
                 deviceOSType: "macOS",
-                deviceOSVersion: "15.2",
-                productName: "Mac",
-                appInfo: AppInfo(platformType: "darwin", appVersionCode: 10, appVersionName: "20.6.7.8")
+                deviceVersion: "15.2"
             ),
             serviceInfo: ServiceInfo(
+                serviceID: "xre_1234abcd",
                 serviceName: "StreamingServiceExternal",
                 serviceVersion: "2.5.6.7",
                 serviceType: 1
             ),
-            connectionID: "conn-001"
+            connectionID: "conn-001",
+            telemetryTraceID: "trace-001"
         )
         let encoded = req.encode()
         let decoded = try ConnectPeerServiceReq.decode(from: encoded)
@@ -40,7 +40,10 @@ final class ProtoWireTests: XCTestCase {
         d.displayID = "1"
         d.displayType = DisplayInfo.typePhysical
         d.displayName = "Built-in Retina Display"
+        d.refreshRateKhz = 120_000
         d.isPrimary = true
+        d.connected = true
+        d.capturable = true
         d.originX = 0
         d.originY = 0
         d.currentResolution = DisplayResolution(width: 3024, height: 1964, scale: 2.0)
@@ -48,10 +51,9 @@ final class ProtoWireTests: XCTestCase {
             DisplayResolution(width: 1920, height: 1080, scale: 1.0),
             DisplayResolution(width: 2560, height: 1440, scale: 1.0),
         ]
-        d.refreshRate = 120.0
 
-        let list = DisplayListEvent(displays: [d])
-        let decoded = try DisplayListEvent.decode(from: list.encode())
+        let list = UpdateDisplayLayoutEvent(displays: [d])
+        let decoded = try UpdateDisplayLayoutEvent.decode(from: list.encode())
         XCTAssertEqual(decoded, list)
     }
 
@@ -75,16 +77,15 @@ final class ProtoWireTests: XCTestCase {
     }
 
     func testNegativeInt32AndUnknownFieldsSkipped() throws {
-        let resp = GenericEventResponse(result: -1, reason: Reason(resultCode: -42, descriptionText: "Denied"))
+        let resp = SimpleResultResponse(requestID: "req-1", result: Reason(resultCode: -42, descriptionText: "Denied"))
         var raw = resp.encode()
-        // Append unknown varint field 99
         var extra = ProtoWriter()
         extra.writeUInt64(field: 99, 123456789)
         raw.append(extra.data)
 
-        let decoded = try GenericEventResponse.decode(from: raw)
-        XCTAssertEqual(decoded.result, -1)
-        XCTAssertEqual(decoded.reason?.resultCode, -42)
-        XCTAssertEqual(decoded.reason?.descriptionText, "Denied")
+        let decoded = try SimpleResultResponse.decode(from: raw)
+        XCTAssertEqual(decoded.requestID, "req-1")
+        XCTAssertEqual(decoded.result?.resultCode, -42)
+        XCTAssertEqual(decoded.result?.descriptionText, "Denied")
     }
 }

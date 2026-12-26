@@ -11,7 +11,6 @@ final class FramingAndRpcTests: XCTestCase {
 
         let decoder = PacketDecoder()
         var decoded: [TransportPacket] = []
-        // Feed 2 bytes at a time to test incremental buffering
         var idx = 0
         while idx < combined.count {
             let end = min(idx + 2, combined.count)
@@ -46,7 +45,7 @@ final class FramingAndRpcTests: XCTestCase {
         let req = RpcPacket.request(RpcRequest(cmdID: 101, requestID: 7, body: Data([9, 8])))
         XCTAssertEqual(try RpcPacket.decode(req.encode()), req)
 
-        let resp = RpcPacket.response(RpcResponse(cmdID: 101, requestID: 7, result: 0, body: Data([4, 5])))
+        let resp = RpcPacket.response(RpcResponse(requestID: 7, errorCode: 0, body: Data([4, 5])))
         XCTAssertEqual(try RpcPacket.decode(resp.encode()), resp)
     }
 
