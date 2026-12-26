@@ -1,0 +1,4 @@
+module CGVirtualDisplayBridge {
+    umbrella header "CGVirtualDisplayBridge.h"
+    export *
+}

@@ -1,0 +1,13 @@
+pico-connect-macos
+Copyright (c) 2026 Yanwen Qin (Vincentqyw)
+
+This project is a native macOS (Apple Silicon / Intel) rewrite derived from:
+  pico-connect-linux (https://github.com/xkeyC/pico-connect-linux)
+  Licensed under AGPL-3.0-or-later.
+
+The wire protocol definitions under `proto/` and the PICO Connect v20.6.7 / 10.6.x
+protocol implementation are adapted from `xkeyC/pico-connect-linux`.
+
+This program is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version.
