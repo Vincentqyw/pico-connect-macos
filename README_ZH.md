@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/logo.png" alt="PICO Connect macOS 图标" width="160" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark-theme.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light-theme.png">
+    <img src="docs/logo-light-theme.png" alt="PICO Connect macOS 图标" width="128" />
+  </picture>
 </p>
 
 # pico-connect-macos
