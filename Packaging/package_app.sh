@@ -190,8 +190,27 @@ if swiftc "${SWIFT_ICON_ARGS[@]}" -framework AppKit "${ICON_WORK}/gen_icon.swift
   "${ICON_WORK}/gen_icon" "${RESOURCES_DIR}/AppIcon.icns"
 fi
 
-# 4. Code sign (ad-hoc by default; pass CODESIGN_IDENTITY env var for Developer ID)
-codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+# 4. Code sign
+# Priority: explicit CODESIGN_IDENTITY env var > local "PICO Connect Local Dev" cert >
+# Developer ID Application > Apple Development > ad-hoc ("-")
+if [[ -z "${CODESIGN_IDENTITY:-}" ]]; then
+  DETECTED_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/PICO Connect Local Dev/{print $2; exit}')"
+  if [[ -z "${DETECTED_ID}" ]]; then
+    DETECTED_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application:/{print $2; exit}')"
+  fi
+  if [[ -z "${DETECTED_ID}" ]]; then
+    DETECTED_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:/{print $2; exit}')"
+  fi
+  SIGN_IDENTITY="${DETECTED_ID:--}"
+fi
+
+if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+  codesign --force --deep --sign - "${APP_DIR}"
+  echo "Signed app bundle with: ad-hoc (-)"
+else
+  codesign --force --deep --options runtime --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+  echo "Signed app bundle with: ${SIGN_IDENTITY}"
+fi
 
 echo "Built app bundle: ${APP_DIR}"
 

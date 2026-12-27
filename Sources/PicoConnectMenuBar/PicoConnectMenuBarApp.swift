@@ -11,6 +11,7 @@ final class MenuBarController: ObservableObject {
     @Published var discoveredPeers: [DiscoveredPeer] = []
     @Published var connectedHeadset: String?
     @Published var hasAccessibility = InputInjector.hasAccessibilityPermission
+    @Published var hasScreenRecording = CGPreflightScreenCaptureAccess()
     @Published var logs: [String] = []
 
     private let displayManager = DisplayManager()
@@ -23,6 +24,7 @@ final class MenuBarController: ObservableObject {
 
     func refreshStatus() {
         hasAccessibility = InputInjector.hasAccessibilityPermission
+        hasScreenRecording = CGPreflightScreenCaptureAccess()
         refreshDisplays()
     }
 
@@ -41,6 +43,7 @@ final class MenuBarController: ObservableObject {
     func startServer() {
         guard !isRunning else { return }
         hasAccessibility = InputInjector.hasAccessibilityPermission
+        hasScreenRecording = CGPreflightScreenCaptureAccess()
         let srv = PicoServer(config: config, displayManager: displayManager)
         srv.onLog = { [weak self] msg in
             Task { @MainActor in
@@ -109,6 +112,12 @@ final class MenuBarController: ObservableObject {
         hasAccessibility = InputInjector.hasAccessibilityPermission
     }
 
+    func requestScreenRecordingPermission() {
+        _ = CGRequestScreenCaptureAccess()
+        openSystemSettings("Privacy_ScreenCapture")
+        hasScreenRecording = CGPreflightScreenCaptureAccess()
+    }
+
     func openSystemSettings(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
             NSWorkspace.shared.open(url)
@@ -148,6 +157,20 @@ struct PicoConnectMenuBarApp: App {
                     Text("Connected: \(hmd)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                }
+
+                if !controller.hasScreenRecording {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("Screen Recording required for streaming")
+                            .font(.caption)
+                        Spacer()
+                        Button("Grant") {
+                            controller.requestScreenRecordingPermission()
+                        }
+                        .font(.caption)
+                    }
                 }
 
                 if !controller.hasAccessibility {
