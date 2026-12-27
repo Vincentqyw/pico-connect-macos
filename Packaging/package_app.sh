@@ -186,7 +186,7 @@ if [[ -f "${ROOT_DIR}/.build/local/clt_vfs_overlay.yaml" ]]; then
   SWIFT_ICON_ARGS+=(-vfsoverlay "${ROOT_DIR}/.build/local/clt_vfs_overlay.yaml")
 fi
 
-if swiftc "${SWIFT_ICON_ARGS[@]}" -framework AppKit "${ICON_WORK}/gen_icon.swift" -o "${ICON_WORK}/gen_icon" 2>/dev/null; then
+if swiftc ${SWIFT_ICON_ARGS[@]+"${SWIFT_ICON_ARGS[@]}"} -framework AppKit "${ICON_WORK}/gen_icon.swift" -o "${ICON_WORK}/gen_icon" 2>/dev/null; then
   "${ICON_WORK}/gen_icon" "${RESOURCES_DIR}/AppIcon.icns"
 fi
 
