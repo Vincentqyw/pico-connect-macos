@@ -8,6 +8,8 @@ final class InputAndConfigTests: XCTestCase {
         XCTAssertEqual(HeadsetModel.identify(productName: "A8150", deviceName: "PICO 4 Pro"), .pico4Pro)
         XCTAssertEqual(HeadsetModel.identify(productName: "A7H10", deviceName: "PICO Neo 3"), .picoNeo3)
         XCTAssertEqual(HeadsetModel.identify(productName: "Phoenix", deviceName: "PICO Space Pro"), .picoSpacePro)
+        XCTAssertEqual(HeadsetModel.identify(productName: "", deviceName: "swan"), .picoSpacePro)
+        XCTAssertEqual(HeadsetModel.identify(productName: "", deviceName: "sparrow"), .pico4Ultra)
         XCTAssertEqual(HeadsetModel.identify(productName: "Other", deviceName: "Unknown"), .unknown)
     }
 
@@ -56,6 +58,8 @@ final class InputAndConfigTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tmp) }
 
         var cfg = ServerConfig(hostName: "TestMac", tcpPort: 56137, codec: .avc, fps: 72, bitrateKbps: 120_000, unlockHighBitrate: false)
+        XCTAssertEqual(ServerConfig().pointerGestureMode, .direct)
+        XCTAssertTrue(ServerConfig().enableHandTracking)
         XCTAssertEqual(cfg.clampedBitrateKbps, 60_000)
         cfg.unlockHighBitrate = true
         XCTAssertEqual(cfg.clampedBitrateKbps, 120_000)

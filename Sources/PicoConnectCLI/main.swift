@@ -24,9 +24,10 @@ func printUsage() {
                                Audio routing: headset (mute Mac, default), both, or mac
       --no-audio               Shortcut for --audio-output mac
       --gesture-mode <trackpad|direct>
-                               Bare-hand control: trackpad (indirect, default) or direct
+                               Bare-hand control: direct ray (Linux-compatible, default) or trackpad
       --trackpad-sensitivity <FLOAT>
                                Indirect trackpad cursor speed multiplier (0.5-3.0, default: 1.5)
+      --no-hand-tracking       Disable advertised hand-tracking support (default: enabled)
       --list-displays          List detected macOS displays and exit
       -h, --help               Show this help message
     """)
@@ -92,6 +93,8 @@ while i < args.count {
         if i < args.count, let sens = Double(args[i]) {
             config.trackpadSensitivity = min(max(0.5, sens), 3.0)
         }
+    case "--no-hand-tracking":
+        config.enableHandTracking = false
     default:
         fputs("Unknown option: \(arg)\n", stderr)
         printUsage()

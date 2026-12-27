@@ -2107,6 +2107,55 @@ public struct MultipleTouchEventMessage: ProtoMessage {
     }
 }
 
+/// `ps_rpc.ControllerButtonEvent` (`streaming/common.proto`):
+/// `timestamp_ms=1, hand_side=2, active=3, state=4, joystick_x=5, joystick_y=6,
+///  trigger_value=7, grip_value=8`.
+/// Sent on the desktop EventStream channel while streaming desktop content.
+public struct ControllerButtonEventMessage: ProtoMessage {
+    public var timestampMs: Int64 = 0
+    public var handSide: Int32 = 0 // 1=left, 2=right
+    public var active: Bool = false
+    public var state: UInt32 = 0
+    public var joystickX: Float = 0
+    public var joystickY: Float = 0
+    public var triggerValue: Float = 0
+    public var gripValue: Float = 0
+
+    public init() {}
+
+    public func encode() -> Data {
+        var w = ProtoWriter()
+        w.writeInt64(field: 1, timestampMs)
+        w.writeInt32(field: 2, handSide)
+        w.writeBool(field: 3, active)
+        w.writeUInt32(field: 4, state)
+        w.writeFloat(field: 5, joystickX)
+        w.writeFloat(field: 6, joystickY)
+        w.writeFloat(field: 7, triggerValue)
+        w.writeFloat(field: 8, gripValue)
+        return w.data
+    }
+
+    public static func decode(from data: Data) throws -> ControllerButtonEventMessage {
+        var r = ProtoReader(data)
+        var msg = ControllerButtonEventMessage()
+        while let (field, wt) = try r.readTag() {
+            switch field {
+            case 1: msg.timestampMs = try r.readInt64()
+            case 2: msg.handSide = try r.readInt32()
+            case 3: msg.active = try r.readBool()
+            case 4: msg.state = try r.readUInt32()
+            case 5: msg.joystickX = try r.readFloat()
+            case 6: msg.joystickY = try r.readFloat()
+            case 7: msg.triggerValue = try r.readFloat()
+            case 8: msg.gripValue = try r.readFloat()
+            default: try r.skip(wireType: wt)
+            }
+        }
+        return msg
+    }
+}
+
 /// `ps_rpc.pico_connect.PCHActiveEvent` (`pico_connect.proto`): `active=1, show_cursor=2`
 public struct PCHActiveEventMessage: ProtoMessage {
     public var active: Bool = false

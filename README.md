@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.png" alt="PICO Connect macOS logo" width="160" />
+</p>
+
 # pico-connect-macos
 
 [中文文档](README_ZH.md)
@@ -91,22 +95,35 @@ Then grant **Screen & System Audio Recording** and **Accessibility** once when p
 - **Both (`--audio-output both`)**: Plays on both Mac and headset.
 - **Mac Only (`--audio-output mac` / `--no-audio`)**: Keeps audio on Mac speakers/headphones only.
 
-### Bare-Hand & Indirect Gestures (No Raycast Aiming Needed)
+### Pointer & Input Control
 
-Switchable live in the Menu Bar (**Gesture** picker) or via `--gesture-mode <trackpad|direct>`:
+Verified working on a real **PICO Space Pro (`swan`, B3110)**:
 
-- **Indirect Trackpad (`trackpad`, default — recommended for bare hands)**:
+- **Controllers**: the headset pointer sends absolute `MotionEvent` / `MultiMotionEvent` coordinates. Hover moves the Mac cursor; a quick tap/trigger is a left click; press + move is a left-button drag; holding still before release (≥ 450 ms) is a right click. Controller **A / X** is a held right mouse button (handled on the desktop EventStream channel, migrated from `pico-connect-linux`). Multi-pointer events use the `action_index` pointer (falling back to the first), exactly like Linux.
+- **Headset keyboard and physical Mac mouse/keyboard**: `InputDeviceEvent` injection (Carbon/Windows/Android/evdev keycodes) and normal local Mac input work unchanged.
+
+#### Bare-hand gestures on PICO Space Pro: firmware limitation
+
+This is not a macOS injection or Accessibility-permission problem. We enabled `game.handTracking = true` and tested on a real Space Pro while streaming desktop: raising hands and pinching produced **no `MotionEvent`, `MultiMotionEvent`, or `HandJointLocationsEvent`** from the headset at all. The only input seen was the virtual keyboard's `InputDeviceEvent` key events (the headset's own UI consumed the hand ray) and two idle `ControllerButtonEvent(active=false)` packets. Explicit `ChangeHandTrackingStateEvent` / `ChangeHandInteractiveFlagEvent` / live `ChangeConfigEvent` probes after the streaming session was confirmed did not change this.
+
+The upstream Linux project documents the same limitation in [issue #4](https://github.com/xkeyC/pico-connect-linux/issues/4): on Space Pro, the hand ray sends no pointer data to the PC during desktop streaming. Its bare-hand gestures (palm-up pinch dashboard, steady pinch clicks, One Euro smoothing) live in the **SteamVR driver**, not in desktop input; SteamVR has no macOS build, so that driver cannot be migrated to this app. Remove the controllers and expect bare-hand desktop control on Space Pro to work only if PICO later forwards hand-ray data in a firmware/PICO Connect update.
+
+The pointer mapping modes below therefore only work on headsets/firmware that actually emit pointer events; they cannot synthesize gestures the headset never sends:
+
+- **Direct Ray (`direct`, default — matches `pico-connect-linux`)**: Linux-compatible absolute pointer with EMA anti-jitter smoothing and two-stage pinch-slop locking.
+- **Indirect Trackpad (`trackpad`, optional — experimental)**:
   - Hand hover does not jump the cursor — rest your hand comfortably and use it like an air trackpad.
   - **Pinch & slide**: Move Mac cursor smoothly with acceleration (adjustable via the **Speed** slider / `--trackpad-sensitivity`).
   - **Quick pinch**: Left click (double quick pinch = double click).
   - **Double-pinch & drag** (tap, then immediately pinch-hold and slide): Left-button drag (move windows / select text).
   - **Long pinch (≥ 450ms)**: Right click.
-- **Direct Ray (`direct`)**: Raycast/gaze absolute pointing enhanced with bare-hand EMA anti-jitter smoothing and two-stage early pinch-slop locking.
-- **Multi-Finger / Two-Hand Gestures (both modes)**:
+- **Multi-Finger Gestures (trackpad mode only)**:
   - **Two-finger tap**: Instant right click.
   - **Two-finger drag**: Smooth macOS pixel scrolling (vertical & horizontal).
   - **Two-finger pinch in/out**: Zoom (`⌘+` / `⌘-`).
   - **Three-finger swipe**: Left/Right switches Spaces (`Ctrl+Left/Right`), Up opens Mission Control (`Ctrl+Up`), Down opens App Exposé (`Ctrl+Down`).
+
+`game.handTracking = true` remains the default connection config (matching the official app and Linux; `--no-hand-tracking` disables it), but it only advertises hand-tracking support and cannot make Space Pro forward hand data in desktop mode. The menu bar app starts its server automatically on launch and writes timestamped logs to `~/Library/Logs/PICO Connect/pico-connect-macos.log`; set `PICO_INPUT_TRACE=1` when launching from a shell to log every input event.
 
 ## Architecture
 

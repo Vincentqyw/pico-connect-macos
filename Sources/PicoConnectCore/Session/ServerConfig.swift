@@ -54,6 +54,10 @@ public struct ServerConfig: Codable, Equatable, Sendable {
     public var enableClipboardSync: Bool
     public var enableAudioStreaming: Bool
     public var audioOutputMode: AudioOutputMode
+    /// Advertised to the headset as `game.handTracking`, matching the official app
+    /// and pico-connect-linux. This only advertises support: PICO Space Pro still
+    /// does not forward hand-pointer or hand-joint data during desktop streaming.
+    public var enableHandTracking: Bool
     public var pointerGestureMode: PointerGestureMode
     public var trackpadSensitivity: Double
     public var naturalScroll: Bool
@@ -75,7 +79,8 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         enableClipboardSync: Bool = true,
         enableAudioStreaming: Bool = true,
         audioOutputMode: AudioOutputMode = .headset,
-        pointerGestureMode: PointerGestureMode = .trackpad,
+        enableHandTracking: Bool = true,
+        pointerGestureMode: PointerGestureMode = .direct,
         trackpadSensitivity: Double = 1.5,
         naturalScroll: Bool = true,
         enablePCH: Bool = false,
@@ -95,6 +100,7 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         self.enableClipboardSync = enableClipboardSync
         self.enableAudioStreaming = enableAudioStreaming
         self.audioOutputMode = enableAudioStreaming ? audioOutputMode : .mac
+        self.enableHandTracking = enableHandTracking
         self.pointerGestureMode = pointerGestureMode
         self.trackpadSensitivity = min(max(0.5, trackpadSensitivity), 3.0)
         self.naturalScroll = naturalScroll
@@ -108,7 +114,7 @@ public struct ServerConfig: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case hostName, serviceID, tcpPort, codec, fps, bitrateKbps, unlockHighBitrate
         case protocolFlavor, enableClipboardSync, enableAudioStreaming, audioOutputMode
-        case pointerGestureMode, trackpadSensitivity, naturalScroll
+        case enableHandTracking, pointerGestureMode, trackpadSensitivity, naturalScroll
         case enablePCH, autoAcceptConnections, createVirtualDisplayOnStart
         case virtualDisplayWidth, virtualDisplayHeight
     }
@@ -129,6 +135,7 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         self.enableAudioStreaming = decodedAudioEnabled
         self.audioOutputMode = try c.decodeIfPresent(AudioOutputMode.self, forKey: .audioOutputMode)
             ?? (decodedAudioEnabled ? .headset : .mac)
+        self.enableHandTracking = try c.decodeIfPresent(Bool.self, forKey: .enableHandTracking) ?? defaults.enableHandTracking
         self.pointerGestureMode = try c.decodeIfPresent(PointerGestureMode.self, forKey: .pointerGestureMode) ?? defaults.pointerGestureMode
         let decodedSens = try c.decodeIfPresent(Double.self, forKey: .trackpadSensitivity) ?? defaults.trackpadSensitivity
         self.trackpadSensitivity = min(max(0.5, decodedSens), 3.0)

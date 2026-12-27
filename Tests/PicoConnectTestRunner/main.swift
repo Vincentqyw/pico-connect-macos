@@ -123,6 +123,8 @@ runTest("DynamicPacket.Modern60BAndLegacy48BAndExtension") {
 
 runTest("InputAndConfig.KeycodeAndCoordinateAndConfigPersistence") {
     expect(HeadsetModel.identify(productName: "A9210", deviceName: "PICO 4 Ultra") == .pico4Ultra, "Headset identify failed")
+    expect(HeadsetModel.identify(productName: "", deviceName: "swan") == .picoSpacePro, "SWAN codename should map to PICO Space Pro")
+    expect(HeadsetModel.identify(productName: "", deviceName: "sparrow") == .pico4Ultra, "SPARROW codename should map to PICO 4 Ultra")
     expect(InputInjector.mapToMacCGKeyCode(kind: .keyboardApple, keycode: 0x24) == 0x24, "Apple keycode map failed")
     expect(InputInjector.mapToMacCGKeyCode(kind: .keyboardWindows, keycode: 0x41) == 0x00, "Windows VK map failed")
     expect(InputInjector.mapToMacCGKeyCode(kind: .keyboardAndroid, keycode: 29) == 0x00, "Android keycode map failed")
@@ -130,6 +132,8 @@ runTest("InputAndConfig.KeycodeAndCoordinateAndConfigPersistence") {
 
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("pico-cfg-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: tmp) }
+    expect(ServerConfig().pointerGestureMode == .direct, "Linux-compatible direct ray should be the default gesture mode")
+    expect(ServerConfig().enableHandTracking, "Hand tracking must be advertised by default")
     let cfg = ServerConfig(hostName: "TestMac", tcpPort: 56137, codec: .hevc, fps: 72, bitrateKbps: 120_000, unlockHighBitrate: false)
     expect(cfg.clampedBitrateKbps == 60_000, "Bitrate clamp failed")
     try cfg.save(to: tmp)
@@ -141,6 +145,7 @@ runTest("SessionEndToEnd.HandshakeAndSwitchChannelAndSteamVRProbe") {
     let doneSem = DispatchSemaphore(value: 0)
     var gotResetPerm = false
     var gotApplyPermOK = false
+    var gotHandTrackingEnabled = false
     var gotSteamVRUnsupported = false
 
     let serverSession = PeerSession(
@@ -192,6 +197,11 @@ runTest("SessionEndToEnd.HandshakeAndSwitchChannelAndSteamVRProbe") {
                    r.appInfo?.appVersionCode == 10,
                    !r.configJsonString.isEmpty {
                     gotApplyPermOK = true
+                    if let json = try? JSONSerialization.jsonObject(with: Data(r.configJsonString.utf8)) as? [String: Any],
+                       let game = json["game"] as? [String: Any],
+                       (game["handTracking"] as? Bool) == true {
+                        gotHandTrackingEnabled = true
+                    }
                 }
             case PicoEventType.getSteamVRStateResponse:
                 if let r = try? GetSteamVRStateResponse.decode(from: ev.contents),
@@ -215,6 +225,7 @@ runTest("SessionEndToEnd.HandshakeAndSwitchChannelAndSteamVRProbe") {
     expect(doneSem.wait(timeout: .now() + 5) == .success, "End-to-end handshake timed out")
     expect(gotResetPerm, "Missing ResetConnectPermissionEvent(0x100003FD)")
     expect(gotApplyPermOK, "Missing ApplyConnectPermissionResponse(0)")
+    expect(gotHandTrackingEnabled, "config_json_string must advertise game.handTracking=true for gesture-ray input")
     expect(gotSteamVRUnsupported, "Missing GetSteamVRStateResponse(-1)")
 
     hmd.close()
@@ -329,6 +340,108 @@ runTest("Input.DirectModeEarlyPinchSlopLock") {
     } else {
         expect(false, "Expected left mouseDown at origin, got \(events)")
     }
+}
+
+runTest("Input.DirectModeFollowsLinuxMultiPointerActionIndex") {
+    var now = Date(timeIntervalSince1970: 2_500)
+    var events: [InjectedInputAction] = []
+    let injector = InputInjector(
+        gestureMode: .direct,
+        clock: { now },
+        eventSink: { events.append($0) }
+    )
+    injector.setDisplayBoundsForTesting(["1": CGRect(x: 0, y: 0, width: 1000, height: 1000)])
+
+    func multi(_ action: Int32, _ index: Int32, _ pts: [(Float, Float)]) -> MultiMotionEventMessage {
+        var m = MultiMotionEventMessage()
+        m.displayID = "1"
+        m.actionMasked = action
+        m.actionIndex = index
+        m.pointerCount = Int32(pts.count)
+        m.pointers = pts.enumerated().map { i, p in
+            var ptr = MultiMotionPointer()
+            ptr.pointerID = Int32(i)
+            ptr.xNorm = p.0
+            ptr.yNorm = p.1
+            return ptr
+        }
+        return m
+    }
+
+    // PICO can include several contacts. Linux picks action_index (or the first
+    // pointer) and never turns those into invented macOS gestures. Direct mode
+    // must move the cursor instead of swallowing the event as a 2-finger gesture.
+    injector.handleMultiMotionEvent(multi(2, 1, [(0.2, 0.2), (0.8, 0.8)]))
+    expect(events.count == 1, "Expected one pointer move for multi-pointer event, got \(events)")
+    if case .some(.mouseMove(let pt)) = events.first {
+        expect(abs(pt.x - 800) < 0.5 && abs(pt.y - 800) < 0.5, "Expected action_index pointer at (800,800), got \(pt)")
+    } else {
+        expect(false, "Expected mouseMove from action_index pointer, got \(events)")
+    }
+
+    events.removeAll()
+    injector.handleMultiMotionEvent(multi(5, 1, [(0.2, 0.2), (0.8, 0.8)]))
+    now = now.addingTimeInterval(0.05)
+    injector.handleMultiMotionEvent(multi(6, 1, [(0.2, 0.2), (0.8, 0.8)]))
+    expect(events.contains(where: { if case .mouseDown(.left, _, _) = $0 { return true }; return false })
+           && events.contains(where: { if case .mouseUp(.left, _, _) = $0 { return true }; return false }),
+           "Expected left click from pointer down/up at action_index, got \(events)")
+}
+
+runTest("Input.ControllerAXMapsToHeldRightButton") {
+    var events: [InjectedInputAction] = []
+    let injector = InputInjector(gestureMode: .direct, eventSink: { events.append($0) })
+    injector.setDisplayBoundsForTesting(["1": CGRect(x: 0, y: 0, width: 1000, height: 1000)], initialCursor: CGPoint(x: 500, y: 500))
+
+    var button = ControllerButtonEventMessage()
+    button.handSide = 1
+    button.active = true
+    button.state = 1
+    injector.handleControllerButtonEvent(button)
+    expect(events.count == 1, "Expected right mouse down on A/X, got \(events)")
+    if case .some(.mouseDown(.right, _, _)) = events.first {} else {
+        expect(false, "Expected right mouseDown, got \(events)")
+    }
+
+    // The other hand pressing A/X must not emit a second right-button down.
+    button.handSide = 2
+    injector.handleControllerButtonEvent(button)
+    expect(events.count == 1, "Second hand must not duplicate right mouse down, got \(events)")
+
+    button.active = false
+    injector.handleControllerButtonEvent(button)
+    expect(events.count == 1, "Right button must stay held while the other A/X is still down")
+    button.handSide = 1
+    injector.handleControllerButtonEvent(button)
+    expect(events.count == 2, "Expected right mouse up after both A/X release, got \(events)")
+    if case .some(.mouseUp(.right, _, _)) = events.last {} else {
+        expect(false, "Expected right mouseUp, got \(events)")
+    }
+}
+
+runTest("Session.DecodesEventStreamControllerButton") {
+    var button = ControllerButtonEventMessage()
+    button.timestampMs = 1234
+    button.handSide = 2
+    button.active = true
+    button.state = 1
+    button.joystickX = 0.25
+    let event = EventMessage(eventID: 0, eventType: PicoEventType.controllerButtonEvent, contents: button.encode())
+
+    // Desktop EventStream: RPC-notify wrapper around EventMessage.
+    let wrapped = RpcPacket.encodeNotify(cmdID: UInt16(truncatingIfNeeded: EventServerCmdID.notifyEvent), body: event.encode())
+    guard let decoded = PeerSession.decodeEventStreamEvent(wrapped),
+          let decodedButton = try? ControllerButtonEventMessage.decode(from: decoded.contents) else {
+        expect(false, "Failed to decode RPC-wrapped EventStream ControllerButtonEvent")
+        return
+    }
+    expect(decoded.eventType == PicoEventType.controllerButtonEvent, "Event type mismatch")
+    expect(decodedButton.handSide == 2 && decodedButton.active && decodedButton.state == 1 && decodedButton.joystickX == 0.25,
+           "ControllerButtonEvent fields mismatch")
+
+    // Raw EventMessage on the switch channel must decode with the same helper.
+    expect(PeerSession.decodeEventStreamEvent(event.encode())?.eventType == PicoEventType.controllerButtonEvent,
+           "Raw EventMessage fallback decode failed")
 }
 
 runTest("Input.MultiFingerTapScrollPinchZoomAndThreeFingerSpaces") {

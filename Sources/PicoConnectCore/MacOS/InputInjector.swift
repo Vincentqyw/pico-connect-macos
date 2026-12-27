@@ -88,9 +88,16 @@ public final class InputInjector: @unchecked Sendable {
     private var smoothedDirectPoint: CGPoint?
     private var lastQuickTapTime: Date?
     private var lastQuickTapPoint: CGPoint = .zero
+    /// Bit 0 = left-hand A/X held, bit 1 = right-hand A/X held. PICO maps the
+    /// controller A/X button to a held right mouse button on the streamed desktop.
+    private var axHeldMask: Int32 = 0
 
     private var loggedFirstInput = false
     private var loggedAccessibilityWarning = false
+    private var loggedInputKinds: Set<String> = []
+    private var accessibilityChecked = false
+    private var accessibilityTrusted = false
+    private let traceAllInput = ProcessInfo.processInfo.environment["PICO_INPUT_TRACE"] == "1"
 
     private let clock: () -> Date
     private let eventSink: ((InjectedInputAction) -> Void)?
@@ -176,25 +183,77 @@ public final class InputInjector: @unchecked Sendable {
 
     private func noteInputReceived(_ summary: String) {
         guard eventSink == nil else { return }
-        let trusted = Self.hasAccessibilityPermission
-        var shouldLogFirst = false
-        var shouldWarnAccessibility = false
+        let kind = String(summary.prefix(while: { $0 != "(" }))
         lock.lock()
-        if !loggedFirstInput {
-            loggedFirstInput = true
-            shouldLogFirst = true
+        let firstOverall = !loggedFirstInput
+        if firstOverall { loggedFirstInput = true }
+        let firstOfKind = loggedInputKinds.insert(kind).inserted
+        let needsTrustCheck = !accessibilityChecked
+        var trusted = accessibilityTrusted
+        lock.unlock()
+
+        // AXIsProcessTrusted is an IPC round-trip to tccd. Do not pay for it on
+        // every 60-90 Hz pointer event; check once and refresh from the menu UI.
+        if needsTrustCheck {
+            trusted = Self.hasAccessibilityPermission
+            lock.lock()
+            accessibilityTrusted = trusted
+            accessibilityChecked = true
+            let shouldWarn = !trusted && !loggedAccessibilityWarning
+            if shouldWarn { loggedAccessibilityWarning = true }
+            lock.unlock()
+            if shouldWarn {
+                onLog?("[Input] WARNING: Accessibility permission is NOT granted — macOS silently drops CGEvent mouse/keyboard input! Grant permission in System Settings > Privacy & Security > Accessibility.")
+            }
         }
-        if !trusted && !loggedAccessibilityWarning {
-            loggedAccessibilityWarning = true
-            shouldWarnAccessibility = true
+
+        if firstOverall {
+            onLog?("[Input] Received first remote input: \(summary) (Accessibility=\(trusted))")
+        } else if firstOfKind {
+            onLog?("[Input] Received \(summary) (Accessibility=\(trusted))")
+        } else if traceAllInput {
+            onLog?("[Input] \(summary)")
+        }
+    }
+
+    /// Linux picks the pointer named by `action_index` (falling back to the first),
+    /// ignoring additional contacts. PICO's hand ray and controller pointer use this
+    /// single-pointer contract; treating extra contacts as macOS trackpad gestures
+    /// would swallow cursor movement / primary clicks.
+    private static func selectedPointer(for event: MultiMotionEventMessage) -> MultiMotionPointer? {
+        if event.actionIndex >= 0 {
+            let index = Int(event.actionIndex)
+            if event.pointers.indices.contains(index) {
+                return event.pointers[index]
+            }
+        }
+        return event.pointers.first
+    }
+
+    public func handleControllerButtonEvent(_ event: ControllerButtonEventMessage) {
+        noteInputReceived("ControllerButtonEvent(hand=\(event.handSide), active=\(event.active), state=\(event.state), joy=\(event.joystickX),\(event.joystickY))")
+        guard event.handSide == 1 || event.handSide == 2 else { return }
+        let bit: Int32 = event.handSide == 1 ? 1 : 2
+        let pressed = event.active && (event.state & 1) != 0
+
+        var downOrUp: InjectedInputAction?
+        lock.lock()
+        ensureCursorInitializedLocked()
+        let before = axHeldMask
+        if pressed {
+            axHeldMask |= bit
+        } else {
+            axHeldMask &= ~bit
+        }
+        if before == 0 && axHeldMask != 0 {
+            downOrUp = .mouseDown(.right, lastCursorPoint, clickState: 1)
+        } else if before != 0 && axHeldMask == 0 {
+            downOrUp = .mouseUp(.right, lastCursorPoint, clickState: 1)
         }
         lock.unlock()
 
-        if shouldLogFirst {
-            onLog?("[Input] Received first remote input: \(summary) (Accessibility=\(trusted))")
-        }
-        if shouldWarnAccessibility {
-            onLog?("[Input] WARNING: Accessibility permission is NOT granted — macOS silently drops CGEvent mouse/keyboard input! Grant permission in System Settings > Privacy & Security > Accessibility.")
+        if let action = downOrUp {
+            emit(action)
         }
     }
 
@@ -224,6 +283,28 @@ public final class InputInjector: @unchecked Sendable {
 
         if event.actionMasked == 3 { // ACTION_CANCEL
             releaseAllButtons()
+            return
+        }
+
+        lock.lock()
+        let mode = gestureMode
+        lock.unlock()
+
+        if mode == .direct {
+            // Linux-compatible single-pointer semantics for the hand ray / pointer.
+            guard let pointer = Self.selectedPointer(for: event) else {
+                if event.actionMasked == 1 || event.actionMasked == 12 {
+                    releaseAllButtons()
+                }
+                return
+            }
+            handlePointerAction(
+                displayID: event.displayID,
+                action: event.actionMasked,
+                x: pointer.xNorm,
+                y: pointer.yNorm,
+                buttons: event.buttons
+            )
             return
         }
 
@@ -340,12 +421,17 @@ public final class InputInjector: @unchecked Sendable {
         multiTouchState = nil
         suppressSinglePointerUntilUp = false
         smoothedDirectPoint = nil
+        let wasRightHeld = axHeldMask != 0
+        axHeldMask = 0
         ensureCursorInitializedLocked()
         let pt = lastCursorPoint
         lock.unlock()
 
         if wasDragging {
             emit(.mouseUp(.left, pt, clickState: 1))
+        }
+        if wasRightHeld {
+            emit(.mouseUp(.right, pt, clickState: 1))
         }
     }
 

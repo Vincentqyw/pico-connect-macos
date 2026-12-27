@@ -16,10 +16,31 @@ final class MenuBarController: ObservableObject {
 
     private let displayManager = DisplayManager()
     private var server: PicoServer?
+    private static let timestampFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    /// Persistent, timestamped log so field reports do not depend on keeping the
+    /// menu bar popover open. Kept next to the official app's logs but in its own file.
+    private var logFileURL: URL {
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/PICO Connect", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("pico-connect-macos.log")
+    }
 
     init() {
         self.config = ServerConfig.load()
+        rotateLogIfNeeded()
         refreshDisplays()
+        appendLog("PICO Connect macOS starting (gesture=\(config.pointerGestureMode.rawValue), handTracking=\(config.enableHandTracking), AX=\(InputInjector.hasAccessibilityPermission), screen=\(CGPreflightScreenCaptureAccess()))")
+        // A menu-bar daemon should serve immediately after launch. The user can
+        // still stop it from the popover to change capture settings.
+        DispatchQueue.main.async { [weak self] in
+            self?.startServer()
+        }
     }
 
     func refreshStatus() {
@@ -138,7 +159,30 @@ final class MenuBarController: ObservableObject {
         if logs.count > 100 {
             logs.removeFirst(logs.count - 100)
         }
+        let stamped = "\(Self.timestampFormatter.string(from: Date())) \(line)\n"
+        let url = logFileURL
+        if let data = stamped.data(using: .utf8) {
+            if FileManager.default.fileExists(atPath: url.path),
+               let handle = try? FileHandle(forWritingTo: url) {
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+                try? handle.close()
+            } else {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
     }
+
+    private func rotateLogIfNeeded() {
+        let url = logFileURL
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber,
+              size.intValue > 5 * 1024 * 1024 else { return }
+        let old = url.deletingLastPathComponent().appendingPathComponent("pico-connect-macos.log.old")
+        try? FileManager.default.removeItem(at: old)
+        try? FileManager.default.moveItem(at: url, to: old)
+    }
+
 }
 
 @main
@@ -166,6 +210,12 @@ struct PicoConnectMenuBarApp: App {
                     Text("Connected: \(hmd)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    if hmd.contains("Space Pro") {
+                        Text("PICO Space Pro does not send bare-hand pointer data while desktop streaming. Use controllers or a mouse/keyboard.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 if !controller.hasScreenRecording {
@@ -284,12 +334,12 @@ struct PicoConnectMenuBarApp: App {
                                 .foregroundStyle(.secondary)
                                 .frame(width: 28, alignment: .trailing)
                         }
-                        Text("Pinch+slide moves cursor; tap=click, double-pinch+drag=drag, 2-finger=scroll/zoom/right-click.")
+                        Text("Experimental air trackpad: pinch+slide moves cursor; tap=click, double-pinch+drag=drag, 2-finger=scroll/zoom/right-click.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text("Raycast/gaze absolute pointing with anti-jitter smoothing & 2/3-finger gestures.")
+                        Text("Linux-compatible absolute pointer; tap/pinch=click, hold=right click, pinch+move=drag. Bare-hand input needs the headset to forward pointer events (Space Pro does not in desktop streaming).")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

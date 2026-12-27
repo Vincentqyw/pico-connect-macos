@@ -66,6 +66,12 @@ final class SessionLoopbackTests: XCTestCase {
                         XCTAssertEqual(resp.result?.resultCode, 0)
                         XCTAssertEqual(resp.appInfo?.appVersionCode, 10)
                         XCTAssertFalse(resp.configJsonString.isEmpty)
+                        if let json = try? JSONSerialization.jsonObject(with: Data(resp.configJsonString.utf8)) as? [String: Any],
+                           let game = json["game"] as? [String: Any] {
+                            XCTAssertEqual(game["handTracking"] as? Bool, true)
+                        } else {
+                            XCTFail("config_json_string is not valid JSON")
+                        }
                         applyPermRespExp.fulfill()
                     }
 

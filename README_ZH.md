@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.png" alt="PICO Connect macOS 图标" width="160" />
+</p>
+
 # pico-connect-macos
 
 [English README](README.md)
@@ -91,22 +95,35 @@ open "/Applications/PICO Connect.app"
 - **同时输出（`--audio-output both`）**：Mac 与头显同时出声。
 - **仅电脑（`--audio-output mac` / `--no-audio`）**：不向头显推音频，仅由 Mac 播放。
 
-### 裸手与间接手势控制（无需费力瞄准射线）
+### 指针与输入控制
 
-可在菜单栏 **Gesture** 中实时切换（无需断开重连），或通过 `--gesture-mode <trackpad|direct>` 启动：
+已在真实 **PICO Space Pro（代号 `swan`，型号 B3110）** 上验证可用：
 
-- **间接触控板模式（`trackpad`，默认，推荐裸手使用）**：
+- **手柄**：头显指针以绝对坐标发送 `MotionEvent` / `MultiMotionEvent`。悬停移动 Mac 光标；轻点/扳机为左键单击；按住并移动为左键拖拽；按住不动后松开（≥ 450ms）为右键单击。手柄 **A / X** 作为按住状态的鼠标右键（在桌面 EventStream 通道处理，迁移自 `pico-connect-linux`）。多指 `MultiMotionEvent` 按 Linux 原版取 `action_index` 指向的 pointer（无效时取第一个）。
+- **头显虚拟键盘与 Mac 本机键鼠**：`InputDeviceEvent` 键鼠注入（Carbon/Windows/Android/evdev 键码）和本机键鼠均正常工作。
+
+#### PICO Space Pro 裸手手势：头显固件限制（不是本项目注入问题）
+
+这不是 macOS 注入或辅助功能权限问题。我们已将 `game.handTracking` 设为 `true`，并在真实 Space Pro 桌面串流时实测：抬手并捏合期间，头显**完全没有发送任何 `MotionEvent`、`MultiMotionEvent` 或 `HandJointLocationsEvent`**。日志中只看到两类输入：头显虚拟键盘发出的 `InputDeviceEvent` 按键（手势射线被头显自己的界面消费），以及会话启动时两条 `ControllerButtonEvent(active=false)`。在串流会话确认建立后额外发送 `ChangeHandTrackingStateEvent` / `ChangeHandInteractiveFlagEvent` / 实时 `ChangeConfigEvent` 也无效。
+
+Linux 原版在 [issue #4](https://github.com/xkeyC/pico-connect-linux/issues/4) 中记录了同一限制：Space Pro 在桌面串流时，手势射线不会向 PC 发送指针数据。原版的裸手手势（掌心向上捏合呼出 Dashboard、稳定捏合点击、One Euro 平滑）位于 **SteamVR 驱动**中，而不属于桌面输入链路；macOS 没有 SteamVR，因此这部分驱动无法直接迁移。只有 PICO 后续在固件/PICO 互联中开放桌面手部数据后，裸手控制才可能生效。
+
+下面这些指针映射模式只对真正会发送指针事件的头显/固件有意义，无法凭 PC 端代码凭空生成头显没有发出的手势：
+
+- **直接射线模式（`direct`，默认，与 `pico-connect-linux` 行为一致）**：Linux 兼容的绝对指针，内置裸手 EMA 防抖滤波 + 两段式捏合防漂移锁定。
+- **间接触控板模式（`trackpad`，可选，实验性）**：
   - 悬停不乱跳光标：手自然放下或轻微晃动不会拉走 Mac 光标，像隔空触控板一样操作。
   - **捏合滑动**：相对移动 Mac 光标（带加速度曲线，可在菜单栏 **Speed** 滑块或 `--trackpad-sensitivity` 调节速度）。
   - **轻捏一下**：左键单击（快速轻捏两下 = 双击）。
   - **双击捏住拖动**（轻捏松开后 350ms 内再次捏住并移动）：左键拖拽（拖窗口、选文字）。
   - **长捏不动（≥ 450ms）**：右键单击。
-- **直接射线模式（`direct`）**：射线/眼动绝对定位，内置裸手 EMA 防抖滤波 + 两段式捏合防漂移锁定。
-- **多指 / 双手高级手势（两种模式均支持）**：
+- **多指手势（仅 `trackpad` 模式）**：
   - **双指轻点**：立即右键。
   - **双指同向拖动**：macOS 像素级平滑滚动（支持上下与左右）。
   - **双指张合（捏放）**：缩放页面（`⌘+` / `⌘-`）。
   - **三指滑动**：左右切换桌面空间（`Ctrl+Left/Right`），上滑调度中心 Mission Control（`Ctrl+Up`），下滑应用窗口 App Exposé（`Ctrl+Down`）。
+
+`game.handTracking = true` 仍作为默认连接配置保留（与官方 App/Linux 一致，`--no-hand-tracking` 可关闭），但它只声明支持手部追踪，不能迫使 Space Pro 在桌面模式下转发手部数据。菜单栏应用启动后会自动开始服务，日志持久化到 `~/Library/Logs/PICO Connect/pico-connect-macos.log`（带时间戳）；从终端用 `PICO_INPUT_TRACE=1` 启动时可记录每一条输入事件，便于排查。
 
 ## 开源归属与许可证
 

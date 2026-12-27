@@ -44,6 +44,8 @@ public enum PicoEventType {
     public static let multiMotionEvent = "MultiMotionEvent"
     public static let multipleTouchEvent = "MultipleTouchEvent"
     public static let inputDeviceEvent = "InputDeviceEvent"
+    public static let controllerButtonEvent = "ControllerButtonEvent"
+    public static let controllerStateEvent = "ControllerStateEvent"
     public static let xrShellInputButtonEvent = "XRShellInputButtonEvent"
     public static let clipboardUpdateEvent = "ClipboardUpdateEvent"
     public static let pchEnableEvent = "PCHEnableEvent"

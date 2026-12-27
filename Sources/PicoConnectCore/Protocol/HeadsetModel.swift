@@ -11,16 +11,21 @@ public enum HeadsetModel: String, CaseIterable, Codable, Sendable {
 
     public static func identify(productName: String, deviceName: String) -> HeadsetModel {
         let combined = "\(productName) \(deviceName)".lowercased()
-        if combined.contains("ultra") || combined.contains("a9210") {
-            return .pico4Ultra
-        }
-        if combined.contains("space") || combined.contains("phoenix") {
+        // Codenames reported in DeviceInfo.device_name (see pico-connect-linux/src/headset.rs):
+        // swan = Space Pro (B3110), sparrow = PICO 4 Ultra (A9210), phoenix = PICO 4, hawk = PICO 4 Pro.
+        if combined.contains("swan") || combined.contains("b3110") || combined.contains("space pro") {
             return .picoSpacePro
         }
-        if combined.contains("pico 4 pro") || combined.contains("a8150") {
+        if combined.contains("ultra") || combined.contains("a9210") || combined.contains("sparrow") {
+            return .pico4Ultra
+        }
+        if combined.contains("space") {
+            return .picoSpacePro
+        }
+        if combined.contains("pico 4 pro") || combined.contains("a8150") || combined.contains("hawk") {
             return .pico4Pro
         }
-        if combined.contains("pico 4") || combined.contains("a8110") {
+        if combined.contains("pico 4") || combined.contains("a8110") || combined.contains("phoenix") {
             return .pico4
         }
         if combined.contains("neo 3") || combined.contains("neo3") || combined.contains("a7h10") {

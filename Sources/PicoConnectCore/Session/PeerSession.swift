@@ -43,10 +43,16 @@ public final class PeerSession: @unchecked Sendable {
     private var activeStreamers: [String: ScreenCaptureStreamer] = [:]
     private var activeVideoStreamParams: [String: VideoStreamParam] = [:]
     private var activeAudioStreamParams: [AudioStreamParam] = []
+    /// Channel negotiated in `SessionParam.eventStreams`. The headset sends
+    /// RPC-wrapped controller events (button / joystick / pose) on this channel,
+    /// separate from the PICOConnect switch channel used for desktop pointer events.
+    private var desktopEventChannel: UInt8?
     private var streamIDToDisplay: [Data: String] = [:]
     private var videoChannelToDisplay: [UInt8: String] = [:]
     private var keepAliveTimer: DispatchSourceTimer?
     private var clockSyncTimer: DispatchSourceTimer?
+    private var seenSwitchEventTypes: Set<String> = []
+    private var seenEventStreamTypes: Set<String> = []
     private var isStopped = false
 
     public var onLog: ((String) -> Void)?
@@ -227,7 +233,7 @@ public final class PeerSession: @unchecked Sendable {
         let pchFlag = config.enablePCH ? "true" : "false"
         let audioOutput = config.shouldStreamAudioToHeadset ? config.audioOutputMode.picoConfigOutputValue : "pc"
         return """
-        {"game":{"resolution":{"width":2560,"height":2560},"bitrateMbps":100,"autoBitrate":false,"codec":"\(codecStr)","bitDepth":8,"bright":1,"saturation":1.2,"contrast":1,"sharpenRate":0.2,"colorMode":"default","gamma":0.9,"frameBuffer":true,"asw":false,"superResolution":false,"dpMode":0,"faceTrackingMode":0,"faceTrackingTransferProtocol":0,"controllerSensitivity":25,"hmdSensitivity":33,"performancePanel":false,"handTracking":false,"alpha_extension":false,"depth_extension":false},"desktop":{"sharpenRate":0,"mipmapBias":-0.25,"clipboard":\(clipboardFlag),"privacyMode":false},"connect":{"autoConnect":true,"verification":false,"token":"","confirmWirelessConnect":false,"autoKmReverseControl":\(pchFlag)},"audio":{"mic":true,"micVolume":50,"output":"\(audioOutput)","changeDefaultMic":false,"micDenoise":true,"desktopSpatialAudioEnabled":false},"virtualDisplays":[]}
+        {"game":{"resolution":{"width":2560,"height":2560},"bitrateMbps":100,"autoBitrate":false,"codec":"\(codecStr)","bitDepth":8,"bright":1,"saturation":1.2,"contrast":1,"sharpenRate":0.2,"colorMode":"default","gamma":0.9,"frameBuffer":true,"asw":false,"superResolution":false,"dpMode":0,"faceTrackingMode":0,"faceTrackingTransferProtocol":0,"controllerSensitivity":25,"hmdSensitivity":33,"performancePanel":false,"handTracking":\(config.enableHandTracking),"alpha_extension":false,"depth_extension":false},"desktop":{"sharpenRate":0,"mipmapBias":-0.25,"clipboard":\(clipboardFlag),"privacyMode":false},"connect":{"autoConnect":true,"verification":false,"token":"","confirmWirelessConnect":false,"autoKmReverseControl":\(pchFlag)},"audio":{"mic":true,"micVolume":50,"output":"\(audioOutput)","changeDefaultMic":false,"micDenoise":true,"desktopSpatialAudioEnabled":false},"virtualDisplays":[]}
         """
     }
 
@@ -305,6 +311,11 @@ public final class PeerSession: @unchecked Sendable {
 
         if packet.channel == localSwitchChannel || packet.channel == remoteSwitchChannel {
             handleSwitchChannelPacket(packet.payload)
+            return
+        }
+
+        if packet.channel == desktopEventChannel {
+            handleEventStreamPacket(packet.payload)
             return
         }
 
@@ -502,6 +513,9 @@ public final class PeerSession: @unchecked Sendable {
 
     private func handleSwitchEvent(_ ev: EventMessage) {
         let shortType = ev.eventType.split(separator: ".").last.map(String.init) ?? ev.eventType
+        if seenSwitchEventTypes.insert(shortType).inserted {
+            log("Switch event: \(shortType) (\(ev.contents.count) bytes)")
+        }
 
         switch shortType {
         case PicoEventType.applyConnectPermissionRequest:
@@ -509,6 +523,7 @@ public final class PeerSession: @unchecked Sendable {
                let dev = req.deviceInfo, !dev.deviceName.isEmpty {
                 peerDeviceInfo = dev
                 headsetModel = HeadsetModel.identify(productName: dev.deviceVersion, deviceName: dev.deviceName)
+                log("ApplyConnectPermissionRequest from \(dev.deviceName) (deviceVersion=\(dev.deviceVersion), os=\(dev.deviceOSType), model=\(headsetModel.rawValue))")
             }
             let ok = config.autoAcceptConnections
             let resp = ApplyConnectPermissionResponse(
@@ -706,11 +721,19 @@ public final class PeerSession: @unchecked Sendable {
             }
 
         case PicoEventType.pchActiveEvent:
+            if let pch = try? PCHActiveEventMessage.decode(from: ev.contents) {
+                log("PCHActiveEvent(active=\(pch.active), showCursor=\(pch.showCursor))")
+            }
             if let pch = try? PCHActiveEventMessage.decode(from: ev.contents), pch.active {
                 // Unsolicited PCHActiveEvent(active=true) puts HMD in PREPARE state; cancel it cleanly.
                 let cancel = PCHRequestEventMessage(cursorScreenObjectID: 1, mousePositionX: 0.5, mousePositionY: 0.5, active: false)
                 sendSwitchEvent(eventType: PicoEventType.pchRequestEvent, payload: cancel.encode())
                 log("Received unsolicited PCHActiveEvent(active=true) -> sent PCHRequestEvent(active=false)")
+            }
+
+        case PicoEventType.controllerButtonEvent:
+            if let button = try? ControllerButtonEventMessage.decode(from: ev.contents) {
+                inputInjector.handleControllerButtonEvent(button)
             }
 
         case PicoEventType.clipboardUpdateEvent:
@@ -736,7 +759,6 @@ public final class PeerSession: @unchecked Sendable {
              "DeviceBatteryVolumesEvent",
              "DesktopStreamingHmdEvent",
              "ControllerStateEvent",
-             "ControllerButtonEvent",
              PicoEventType.xrShellInputButtonEvent:
             // Periodic HMD telemetry; ignore silently to keep console logs readable.
             break
@@ -754,6 +776,51 @@ public final class PeerSession: @unchecked Sendable {
         sendSwitchEvent(eventType: PicoEventType.updateDisplayLayoutEvent, payload: listEvent.encode())
     }
 
+    // MARK: - Desktop Event Stream (controller buttons / joystick)
+
+    private func handleEventStreamPacket(_ data: Data) {
+        guard let ev = Self.decodeEventStreamEvent(data) else {
+            log("Failed to decode desktop EventStream packet (\(data.count) bytes)")
+            return
+        }
+        let shortType = ev.eventType.split(separator: ".").last.map(String.init) ?? ev.eventType
+        if seenEventStreamTypes.insert(shortType).inserted {
+            log("EventStream event: \(shortType) (\(ev.contents.count) bytes)")
+        }
+        switch shortType {
+        case PicoEventType.controllerButtonEvent:
+            if let button = try? ControllerButtonEventMessage.decode(from: ev.contents) {
+                inputInjector.handleControllerButtonEvent(button)
+            }
+        default:
+            // Pose, view, and other VR-only events are expected here on modern headsets.
+            break
+        }
+    }
+
+    /// EventStream payloads use the RPC notify/request wrapper, unlike the raw
+    /// `EventMessage` framing used by the PICOConnect switch channel.
+    public static func decodeEventStreamEvent(_ data: Data) -> EventMessage? {
+        if let first = data.first, first == 0x08 || first == 0x12 || first == 0x1A,
+           let ev = try? EventMessage.decode(from: data), !ev.eventType.isEmpty {
+            return ev
+        }
+        guard let rpc = try? RpcPacket.decode(data) else { return nil }
+        let payload: Data
+        switch rpc {
+        case .notify(_, let body):
+            payload = body
+        case .raw(let body):
+            payload = body
+        case .response(let resp):
+            payload = resp.body
+        case .request(let req):
+            payload = req.body
+        }
+        guard let ev = try? EventMessage.decode(from: payload), !ev.eventType.isEmpty else { return nil }
+        return ev
+    }
+
     private func allocMediaChannel() -> UInt8 {
         let ch = nextMediaChannel
         nextMediaChannel = nextMediaChannel < 200 ? nextMediaChannel + 1 : 2
@@ -764,6 +831,7 @@ public final class PeerSession: @unchecked Sendable {
         // Ensure desktop EventStream exists (PICO headsets require `event_streams.len() == 1`)
         if desktopEventStream == nil {
             let evCh = allocMediaChannel()
+            desktopEventChannel = evCh
             desktopEventStream = EventStreamParam(
                 streamID: Data(UUID().uuidString.utf8),
                 connectionConfig: ConnectionConfig(connectionType: 2, direction: 3, channel: UInt32(evCh))
