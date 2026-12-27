@@ -6,6 +6,10 @@
 
 完全使用 **Swift 6.1** 与 macOS 原生系统框架编写，零第三方 Swift 包依赖。
 
+<p align="center">
+  <img src="docs/menubar-screenshot.png" alt="PICO Connect macOS 菜单栏界面" width="340" />
+</p>
+
 ## 核心特性
 
 - **完整兼容 PICO Connect 线缆协议（v20.6.7 & 10.6.x）**

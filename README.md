@@ -6,6 +6,10 @@ Native macOS (Apple Silicon & Intel) rewrite of [xkeyC/pico-connect-linux](https
 
 Built purely with **Swift 6.1** and native macOS frameworks — zero external Swift Package dependencies, zero Electron/Chrome bloat.
 
+<p align="center">
+  <img src="docs/menubar-screenshot.png" alt="PICO Connect macOS Menu Bar" width="340" />
+</p>
+
 ## Features
 
 - **Wire-Compatible PICO Connect Protocol (v20.6.7 & 10.6.x)**
