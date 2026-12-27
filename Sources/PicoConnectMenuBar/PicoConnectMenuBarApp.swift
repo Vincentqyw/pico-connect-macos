@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import PicoConnectCore
 
 @MainActor
@@ -8,6 +9,7 @@ final class MenuBarController: ObservableObject {
     @Published var displays: [MacDisplayDescriptor] = []
     @Published var discoveredPeers: [DiscoveredPeer] = []
     @Published var connectedHeadset: String?
+    @Published var hasAccessibility = InputInjector.hasAccessibilityPermission
     @Published var logs: [String] = []
 
     private let displayManager = DisplayManager()
@@ -15,6 +17,11 @@ final class MenuBarController: ObservableObject {
 
     init() {
         self.config = ServerConfig.load()
+        refreshDisplays()
+    }
+
+    func refreshStatus() {
+        hasAccessibility = InputInjector.hasAccessibilityPermission
         refreshDisplays()
     }
 
@@ -32,6 +39,7 @@ final class MenuBarController: ObservableObject {
 
     func startServer() {
         guard !isRunning else { return }
+        hasAccessibility = InputInjector.hasAccessibilityPermission
         let srv = PicoServer(config: config, displayManager: displayManager)
         srv.onLog = { [weak self] msg in
             Task { @MainActor in
@@ -55,7 +63,7 @@ final class MenuBarController: ObservableObject {
             self.server = srv
             self.isRunning = true
             try? config.save()
-            appendLog("Server listening on TCP \(config.tcpPort)")
+            appendLog("Server listening on TCP \(config.tcpPort) as \"\(config.hostName)\"")
         } catch {
             appendLog("Start failed: \(error.localizedDescription)")
         }
@@ -92,6 +100,12 @@ final class MenuBarController: ObservableObject {
         server?.connect(to: peer.host, port: peer.port)
     }
 
+    func openSystemSettings(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private func appendLog(_ line: String) {
         logs.append(line)
         if logs.count > 100 {
@@ -103,6 +117,7 @@ final class MenuBarController: ObservableObject {
 @main
 struct PicoConnectMenuBarApp: App {
     @StateObject private var controller = MenuBarController()
+    @State private var showLogs = false
 
     var body: some Scene {
         MenuBarExtra("PICO Connect", systemImage: controller.isRunning ? "visionpro.fill" : "visionpro") {
@@ -126,16 +141,39 @@ struct PicoConnectMenuBarApp: App {
                         .foregroundStyle(.secondary)
                 }
 
+                if !controller.hasAccessibility {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text("Accessibility required for remote control")
+                            .font(.caption)
+                        Spacer()
+                        Button("Grant") {
+                            controller.openSystemSettings("Privacy_Accessibility")
+                        }
+                        .font(.caption)
+                    }
+                }
+
                 Divider()
+
+                HStack {
+                    Text("Name")
+                        .font(.subheadline)
+                    TextField("Host Name", text: $controller.config.hostName)
+                        .textFieldStyle(.roundedBorder)
+                        .disabled(controller.isRunning)
+                }
 
                 Picker("Codec", selection: $controller.config.codec) {
                     Text("H.265 (HEVC)").tag(VideoCodecType.hevc)
                     Text("H.264 (AVC)").tag(VideoCodecType.avc)
                 }
                 .pickerStyle(.segmented)
+                .disabled(controller.isRunning)
 
                 HStack {
-                    Text("FPS: \(controller.config.fps)")
+                    Text("FPS")
                     Spacer()
                     Picker("", selection: $controller.config.fps) {
                         Text("60").tag(60)
@@ -143,7 +181,19 @@ struct PicoConnectMenuBarApp: App {
                         Text("90").tag(90)
                     }
                     .labelsHidden()
-                    .frame(width: 90)
+                    .frame(width: 80)
+                    .disabled(controller.isRunning)
+
+                    Text("Bitrate")
+                    Picker("", selection: $controller.config.bitrateKbps) {
+                        Text("30M").tag(30_000)
+                        Text("50M").tag(50_000)
+                        Text("80M").tag(80_000)
+                        Text("100M").tag(100_000)
+                    }
+                    .labelsHidden()
+                    .frame(width: 80)
+                    .disabled(controller.isRunning)
                 }
 
                 Toggle("Clipboard Sync", isOn: $controller.config.enableClipboardSync)
@@ -180,12 +230,28 @@ struct PicoConnectMenuBarApp: App {
                     }
                 }
 
+                DisclosureGroup("Logs (\(controller.logs.count))", isExpanded: $showLogs) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(controller.logs.suffix(25).enumerated()), id: \.offset) { _, line in
+                                Text(line)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 120)
+                }
+                .font(.caption)
+
                 Divider()
 
                 HStack {
-                    Button("Remove Virtual Displays") {
-                        controller.removeAllVirtualDisplays()
+                    Button("Screen Permission") {
+                        controller.openSystemSettings("Privacy_ScreenCapture")
                     }
+                    .font(.caption)
                     Spacer()
                     Button("Quit") {
                         controller.stopServer()
@@ -194,7 +260,10 @@ struct PicoConnectMenuBarApp: App {
                 }
             }
             .padding(12)
-            .frame(width: 310)
+            .frame(width: 340)
+            .onAppear {
+                controller.refreshStatus()
+            }
         }
         .menuBarExtraStyle(.window)
     }

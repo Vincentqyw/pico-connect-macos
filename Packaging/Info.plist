@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>PICO Connect</string>
+    <key>CFBundleExecutable</key>
+    <string>PicoConnectMenuBar</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.vincentqyw.pico-connect-macos</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>PICO Connect</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>__VERSION__</string>
+    <key>CFBundleVersion</key>
+    <string>__BUILD_NUMBER__</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>PICO Connect discovers and streams your Mac display to PICO headsets on your local network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_picoxrss2._tcp</string>
+    </array>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>PICO Connect captures your Mac display and system audio to stream to PICO headsets.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>PICO Connect captures Mac system audio to stream to PICO headsets.</string>
+</dict>
+</plist>

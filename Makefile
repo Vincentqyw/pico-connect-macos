@@ -19,7 +19,7 @@ CLI_SOURCES := $(shell find Sources/PicoConnectCLI -name '*.swift' | sort)
 MENUBAR_SOURCES := $(shell find Sources/PicoConnectMenuBar -name '*.swift' | sort)
 TEST_SOURCES := $(shell find Tests/PicoConnectTests -name '*.swift' | sort)
 
-.PHONY: all build cli menubar test clean
+.PHONY: all build cli menubar app dmg test clean
 
 all: build
 
@@ -61,6 +61,14 @@ $(BUILD_DIR)/PicoConnectMenuBar: $(BUILD_DIR)/libPicoConnectCore.a $(MENUBAR_SOU
 
 build: cli menubar
 
+app: build
+	@chmod +x Packaging/package_app.sh
+	./Packaging/package_app.sh --bin-dir $(BUILD_DIR) --no-dmg --out-dir dist
+
+dmg: build
+	@chmod +x Packaging/package_app.sh
+	./Packaging/package_app.sh --bin-dir $(BUILD_DIR) --out-dir dist
+
 test: $(BUILD_DIR)/libPicoConnectCore.a
 	swiftc -sdk $(SDK) -target arm64-apple-macosx14.0 $(VFS_FLAGS) -I $(BUILD_DIR) -I Sources/CGVirtualDisplayBridge/include \
 		Tests/PicoConnectTestRunner/main.swift $(BUILD_DIR)/libPicoConnectCore.a \
@@ -69,4 +77,4 @@ test: $(BUILD_DIR)/libPicoConnectCore.a
 	$(BUILD_DIR)/PicoConnectTestRunner
 
 clean:
-	rm -rf .build
+	rm -rf .build dist

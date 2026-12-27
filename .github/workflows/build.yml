@@ -11,9 +11,30 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
       - name: Show Swift version
         run: swift --version
+
       - name: Build
         run: swift build -c release
+
       - name: Run Tests
         run: swift test
+
+      - name: Package App Artifact
+        run: |
+          chmod +x Packaging/package_app.sh
+          ./Packaging/package_app.sh \
+            --version "0.0.0-ci.${{ github.run_number }}" \
+            --build-number "${{ github.run_number }}" \
+            --no-dmg \
+            --out-dir dist
+
+      - name: Upload PICO Connect.app Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PICO-Connect-macOS-arm64
+          path: |
+            dist/PICO-Connect-*.zip
+            dist/pico-connect-macos-cli-*.tar.gz
+          retention-days: 14
