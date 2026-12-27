@@ -197,7 +197,25 @@ struct PicoConnectMenuBarApp: App {
                 }
 
                 Toggle("Clipboard Sync", isOn: $controller.config.enableClipboardSync)
-                Toggle("System Audio (48kHz PCM)", isOn: $controller.config.enableAudioStreaming)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker("Audio", selection: $controller.config.audioOutputMode) {
+                        Text("Headset Only").tag(AudioOutputMode.headset)
+                        Text("Both").tag(AudioOutputMode.both)
+                        Text("Mac Only").tag(AudioOutputMode.mac)
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(controller.isRunning)
+                    .onChange(of: controller.config.audioOutputMode) { _, newMode in
+                        controller.config.enableAudioStreaming = newMode.streamsToHeadset
+                    }
+
+                    if controller.config.audioOutputMode == .headset {
+                        Text("Auto-mutes Mac speakers while streaming; restores on disconnect.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 Divider()
 

@@ -20,7 +20,9 @@ func printUsage() {
       --connect <HOST[:PORT]>  Actively dial a PICO headset IP
       --virtual-display        Create a virtual display on startup (1920x1080)
       --no-clipboard           Disable bidirectional clipboard sync
-      --no-audio               Disable system audio streaming
+      --audio-output <headset|both|mac>
+                               Audio routing: headset (mute Mac, default), both, or mac
+      --no-audio               Shortcut for --audio-output mac
       --list-displays          List detected macOS displays and exit
       -h, --help               Show this help message
     """)
@@ -67,7 +69,14 @@ while i < args.count {
         config.createVirtualDisplayOnStart = true
     case "--no-clipboard":
         config.enableClipboardSync = false
+    case "--audio-output":
+        i += 1
+        if i < args.count, let mode = AudioOutputMode(rawValue: args[i].lowercased()) {
+            config.audioOutputMode = mode
+            config.enableAudioStreaming = mode.streamsToHeadset
+        }
     case "--no-audio":
+        config.audioOutputMode = .mac
         config.enableAudioStreaming = false
     default:
         fputs("Unknown option: \(arg)\n", stderr)
@@ -101,7 +110,7 @@ server.onLog = { line in
 
 do {
     try server.start()
-    print("pico-connect-macos started on port \(config.tcpPort) as \"\(config.hostName)\" (codec=\(config.codec.rawValue), \(config.fps)fps, \(config.clampedBitrateKbps)kbps)")
+    print("pico-connect-macos started on port \(config.tcpPort) as \"\(config.hostName)\" (codec=\(config.codec.rawValue), \(config.fps)fps, \(config.clampedBitrateKbps)kbps, audio=\(config.audioOutputMode.rawValue))")
     if let target = connectTarget {
         let parts = target.split(separator: ":")
         let host = String(parts[0])
@@ -113,13 +122,20 @@ do {
     exit(1)
 }
 
-let sigInt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-signal(SIGINT, SIG_IGN)
-sigInt.setEventHandler {
+let shutdown: () -> Void = {
     print("\nShutting down pico-connect-macos...")
     server.stop()
     exit(0)
 }
+
+let sigInt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+signal(SIGINT, SIG_IGN)
+sigInt.setEventHandler(handler: shutdown)
 sigInt.resume()
+
+let sigTerm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+signal(SIGTERM, SIG_IGN)
+sigTerm.setEventHandler(handler: shutdown)
+sigTerm.resume()
 
 RunLoop.main.run()

@@ -23,6 +23,7 @@ public final class PeerSession: @unchecked Sendable {
     private let displayManager: DisplayManager
     private let inputInjector: InputInjector
     private let clipboardBridge: ClipboardBridge
+    private let audioMuteController = SystemAudioMuteController()
 
     private let queue = DispatchQueue(label: "com.pico.connect.session.\(UUID().uuidString)", qos: .userInitiated)
     private let deviceUUID = UUID().uuidString
@@ -121,6 +122,7 @@ public final class PeerSession: @unchecked Sendable {
         clockSyncTimer = nil
         clipboardBridge.stop()
         inputInjector.releaseAllButtons()
+        audioMuteController.restoreIfNeeded { [weak self] msg in self?.log(msg) }
 
         let streamers = Array(activeStreamers.values)
         activeStreamers.removeAll()
@@ -215,8 +217,9 @@ public final class PeerSession: @unchecked Sendable {
         let codecStr = config.codec == .avc ? "avc" : "hevc"
         let clipboardFlag = config.enableClipboardSync ? "true" : "false"
         let pchFlag = config.enablePCH ? "true" : "false"
+        let audioOutput = config.shouldStreamAudioToHeadset ? config.audioOutputMode.picoConfigOutputValue : "pc"
         return """
-        {"game":{"resolution":{"width":2560,"height":2560},"bitrateMbps":100,"autoBitrate":false,"codec":"\(codecStr)","bitDepth":8,"bright":1,"saturation":1.2,"contrast":1,"sharpenRate":0.2,"colorMode":"default","gamma":0.9,"frameBuffer":true,"asw":false,"superResolution":false,"dpMode":0,"faceTrackingMode":0,"faceTrackingTransferProtocol":0,"controllerSensitivity":25,"hmdSensitivity":33,"performancePanel":false,"handTracking":false,"alpha_extension":false,"depth_extension":false},"desktop":{"sharpenRate":0,"mipmapBias":-0.25,"clipboard":\(clipboardFlag),"privacyMode":false},"connect":{"autoConnect":true,"verification":false,"token":"","confirmWirelessConnect":false,"autoKmReverseControl":\(pchFlag)},"audio":{"mic":true,"micVolume":50,"output":"both","changeDefaultMic":false,"micDenoise":true,"desktopSpatialAudioEnabled":false},"virtualDisplays":[]}
+        {"game":{"resolution":{"width":2560,"height":2560},"bitrateMbps":100,"autoBitrate":false,"codec":"\(codecStr)","bitDepth":8,"bright":1,"saturation":1.2,"contrast":1,"sharpenRate":0.2,"colorMode":"default","gamma":0.9,"frameBuffer":true,"asw":false,"superResolution":false,"dpMode":0,"faceTrackingMode":0,"faceTrackingTransferProtocol":0,"controllerSensitivity":25,"hmdSensitivity":33,"performancePanel":false,"handTracking":false,"alpha_extension":false,"depth_extension":false},"desktop":{"sharpenRate":0,"mipmapBias":-0.25,"clipboard":\(clipboardFlag),"privacyMode":false},"connect":{"autoConnect":true,"verification":false,"token":"","confirmWirelessConnect":false,"autoKmReverseControl":\(pchFlag)},"audio":{"mic":true,"micVolume":50,"output":"\(audioOutput)","changeDefaultMic":false,"micDenoise":true,"desktopSpatialAudioEnabled":false},"virtualDisplays":[]}
         """
     }
 
@@ -800,7 +803,7 @@ public final class PeerSession: @unchecked Sendable {
             stopStream(displayID: target.displayIDString)
 
             let vch = allocMediaChannel()
-            let includeAudio = config.enableAudioStreaming && activeAudioStreamParams.isEmpty
+            let includeAudio = config.shouldStreamAudioToHeadset && activeAudioStreamParams.isEmpty
             let ach: UInt8? = includeAudio ? allocMediaChannel() : nil
 
             let reqW = Int(reqParam.resolution?.width ?? 0)
@@ -888,6 +891,10 @@ public final class PeerSession: @unchecked Sendable {
         )
         sendSwitchEvent(eventType: responseEventType, payload: resp.encode())
 
+        if !newlyStarted.isEmpty && config.shouldMuteMacWhileStreaming {
+            audioMuteController.muteIfNeeded { [weak self] msg in self?.log(msg) }
+        }
+
         for (target, streamer, width, height, fps, bitrate, codec, hasAudio) in newlyStarted {
             Task {
                 do {
@@ -914,6 +921,7 @@ public final class PeerSession: @unchecked Sendable {
         activeVideoStreamParams.removeValue(forKey: k)
         if activeStreamers.isEmpty {
             activeAudioStreamParams.removeAll()
+            audioMuteController.restoreIfNeeded { [weak self] msg in self?.log(msg) }
         }
         videoChannelToDisplay = videoChannelToDisplay.filter { $0.value != k }
         streamIDToDisplay = streamIDToDisplay.filter { $0.value != k }
@@ -928,6 +936,7 @@ public final class PeerSession: @unchecked Sendable {
         activeStreamers.removeAll()
         activeVideoStreamParams.removeAll()
         activeAudioStreamParams.removeAll()
+        audioMuteController.restoreIfNeeded { [weak self] msg in self?.log(msg) }
         videoChannelToDisplay.removeAll()
         streamIDToDisplay.removeAll()
         Task {
