@@ -26,6 +26,17 @@ public enum AudioOutputMode: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Bare-hand and pointer interaction mode for controlling macOS from the PICO headset.
+public enum PointerGestureMode: String, Codable, CaseIterable, Sendable {
+    /// Indirect air-trackpad mode (recommended for bare hands):
+    /// hover does not jump the cursor; pinch-and-slide moves the Mac cursor relatively with
+    /// smooth acceleration, quick pinch = left click, double-pinch & drag = left drag,
+    /// long pinch = right click.
+    case trackpad = "trackpad"
+    /// Direct / raycast mode with bare-hand anti-jitter smoothing and early pinch-slop lock.
+    case direct = "direct"
+}
+
 /// Configuration for the PICO Connect macOS server, persisted as JSON.
 public struct ServerConfig: Codable, Equatable, Sendable {
     public static let defaultWifiBitrateKbps = 60_000
@@ -43,6 +54,9 @@ public struct ServerConfig: Codable, Equatable, Sendable {
     public var enableClipboardSync: Bool
     public var enableAudioStreaming: Bool
     public var audioOutputMode: AudioOutputMode
+    public var pointerGestureMode: PointerGestureMode
+    public var trackpadSensitivity: Double
+    public var naturalScroll: Bool
     public var enablePCH: Bool
     public var autoAcceptConnections: Bool
     public var createVirtualDisplayOnStart: Bool
@@ -61,6 +75,9 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         enableClipboardSync: Bool = true,
         enableAudioStreaming: Bool = true,
         audioOutputMode: AudioOutputMode = .headset,
+        pointerGestureMode: PointerGestureMode = .trackpad,
+        trackpadSensitivity: Double = 1.5,
+        naturalScroll: Bool = true,
         enablePCH: Bool = false,
         autoAcceptConnections: Bool = true,
         createVirtualDisplayOnStart: Bool = false,
@@ -78,6 +95,9 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         self.enableClipboardSync = enableClipboardSync
         self.enableAudioStreaming = enableAudioStreaming
         self.audioOutputMode = enableAudioStreaming ? audioOutputMode : .mac
+        self.pointerGestureMode = pointerGestureMode
+        self.trackpadSensitivity = min(max(0.5, trackpadSensitivity), 3.0)
+        self.naturalScroll = naturalScroll
         self.enablePCH = enablePCH
         self.autoAcceptConnections = autoAcceptConnections
         self.createVirtualDisplayOnStart = createVirtualDisplayOnStart
@@ -88,6 +108,7 @@ public struct ServerConfig: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case hostName, serviceID, tcpPort, codec, fps, bitrateKbps, unlockHighBitrate
         case protocolFlavor, enableClipboardSync, enableAudioStreaming, audioOutputMode
+        case pointerGestureMode, trackpadSensitivity, naturalScroll
         case enablePCH, autoAcceptConnections, createVirtualDisplayOnStart
         case virtualDisplayWidth, virtualDisplayHeight
     }
@@ -108,6 +129,10 @@ public struct ServerConfig: Codable, Equatable, Sendable {
         self.enableAudioStreaming = decodedAudioEnabled
         self.audioOutputMode = try c.decodeIfPresent(AudioOutputMode.self, forKey: .audioOutputMode)
             ?? (decodedAudioEnabled ? .headset : .mac)
+        self.pointerGestureMode = try c.decodeIfPresent(PointerGestureMode.self, forKey: .pointerGestureMode) ?? defaults.pointerGestureMode
+        let decodedSens = try c.decodeIfPresent(Double.self, forKey: .trackpadSensitivity) ?? defaults.trackpadSensitivity
+        self.trackpadSensitivity = min(max(0.5, decodedSens), 3.0)
+        self.naturalScroll = try c.decodeIfPresent(Bool.self, forKey: .naturalScroll) ?? defaults.naturalScroll
         self.enablePCH = try c.decodeIfPresent(Bool.self, forKey: .enablePCH) ?? defaults.enablePCH
         self.autoAcceptConnections = try c.decodeIfPresent(Bool.self, forKey: .autoAcceptConnections) ?? defaults.autoAcceptConnections
         self.createVirtualDisplayOnStart = try c.decodeIfPresent(Bool.self, forKey: .createVirtualDisplayOnStart) ?? defaults.createVirtualDisplayOnStart

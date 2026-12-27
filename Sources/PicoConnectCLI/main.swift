@@ -23,6 +23,10 @@ func printUsage() {
       --audio-output <headset|both|mac>
                                Audio routing: headset (mute Mac, default), both, or mac
       --no-audio               Shortcut for --audio-output mac
+      --gesture-mode <trackpad|direct>
+                               Bare-hand control: trackpad (indirect, default) or direct
+      --trackpad-sensitivity <FLOAT>
+                               Indirect trackpad cursor speed multiplier (0.5-3.0, default: 1.5)
       --list-displays          List detected macOS displays and exit
       -h, --help               Show this help message
     """)
@@ -78,6 +82,16 @@ while i < args.count {
     case "--no-audio":
         config.audioOutputMode = .mac
         config.enableAudioStreaming = false
+    case "--gesture-mode":
+        i += 1
+        if i < args.count, let mode = PointerGestureMode(rawValue: args[i].lowercased()) {
+            config.pointerGestureMode = mode
+        }
+    case "--trackpad-sensitivity":
+        i += 1
+        if i < args.count, let sens = Double(args[i]) {
+            config.trackpadSensitivity = min(max(0.5, sens), 3.0)
+        }
     default:
         fputs("Unknown option: \(arg)\n", stderr)
         printUsage()
@@ -110,7 +124,7 @@ server.onLog = { line in
 
 do {
     try server.start()
-    print("pico-connect-macos started on port \(config.tcpPort) as \"\(config.hostName)\" (codec=\(config.codec.rawValue), \(config.fps)fps, \(config.clampedBitrateKbps)kbps, audio=\(config.audioOutputMode.rawValue))")
+    print("pico-connect-macos started on port \(config.tcpPort) as \"\(config.hostName)\" (codec=\(config.codec.rawValue), \(config.fps)fps, \(config.clampedBitrateKbps)kbps, audio=\(config.audioOutputMode.rawValue), gesture=\(config.pointerGestureMode.rawValue))")
     if let target = connectTarget {
         let parts = target.split(separator: ":")
         let host = String(parts[0])

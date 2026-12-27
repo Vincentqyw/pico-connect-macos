@@ -87,6 +87,23 @@ Then grant **Screen & System Audio Recording** and **Accessibility** once when p
 - **Both (`--audio-output both`)**: Plays on both Mac and headset.
 - **Mac Only (`--audio-output mac` / `--no-audio`)**: Keeps audio on Mac speakers/headphones only.
 
+### Bare-Hand & Indirect Gestures (No Raycast Aiming Needed)
+
+Switchable live in the Menu Bar (**Gesture** picker) or via `--gesture-mode <trackpad|direct>`:
+
+- **Indirect Trackpad (`trackpad`, default — recommended for bare hands)**:
+  - Hand hover does not jump the cursor — rest your hand comfortably and use it like an air trackpad.
+  - **Pinch & slide**: Move Mac cursor smoothly with acceleration (adjustable via the **Speed** slider / `--trackpad-sensitivity`).
+  - **Quick pinch**: Left click (double quick pinch = double click).
+  - **Double-pinch & drag** (tap, then immediately pinch-hold and slide): Left-button drag (move windows / select text).
+  - **Long pinch (≥ 450ms)**: Right click.
+- **Direct Ray (`direct`)**: Raycast/gaze absolute pointing enhanced with bare-hand EMA anti-jitter smoothing and two-stage early pinch-slop locking.
+- **Multi-Finger / Two-Hand Gestures (both modes)**:
+  - **Two-finger tap**: Instant right click.
+  - **Two-finger drag**: Smooth macOS pixel scrolling (vertical & horizontal).
+  - **Two-finger pinch in/out**: Zoom (`⌘+` / `⌘-`).
+  - **Three-finger swipe**: Left/Right switches Spaces (`Ctrl+Left/Right`), Up opens Mission Control (`Ctrl+Up`), Down opens App Exposé (`Ctrl+Down`).
+
 ## Architecture
 
 | Subsystem | `pico-connect-linux` | `pico-connect-macos` |

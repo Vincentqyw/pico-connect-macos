@@ -57,14 +57,22 @@ public final class PeerSession: @unchecked Sendable {
         config: ServerConfig,
         connection: PeerTransport,
         displayManager: DisplayManager,
-        inputInjector: InputInjector = InputInjector(),
+        inputInjector: InputInjector? = nil,
         clipboardBridge: ClipboardBridge = ClipboardBridge()
     ) {
         self.config = config
         self.connection = connection
         self.displayManager = displayManager
-        self.inputInjector = inputInjector
+        self.inputInjector = inputInjector ?? InputInjector(
+            gestureMode: config.pointerGestureMode,
+            trackpadSensitivity: config.trackpadSensitivity,
+            naturalScroll: config.naturalScroll
+        )
         self.clipboardBridge = clipboardBridge
+    }
+
+    public func updateGestureSettings(mode: PointerGestureMode, sensitivity: Double, naturalScroll: Bool) {
+        inputInjector.updateGestureSettings(mode: mode, sensitivity: sensitivity, naturalScroll: naturalScroll)
     }
 
     public func start(initiateHandshake: Bool) {

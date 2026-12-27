@@ -87,6 +87,23 @@ open "/Applications/PICO Connect.app"
 - **同时输出（`--audio-output both`）**：Mac 与头显同时出声。
 - **仅电脑（`--audio-output mac` / `--no-audio`）**：不向头显推音频，仅由 Mac 播放。
 
+### 裸手与间接手势控制（无需费力瞄准射线）
+
+可在菜单栏 **Gesture** 中实时切换（无需断开重连），或通过 `--gesture-mode <trackpad|direct>` 启动：
+
+- **间接触控板模式（`trackpad`，默认，推荐裸手使用）**：
+  - 悬停不乱跳光标：手自然放下或轻微晃动不会拉走 Mac 光标，像隔空触控板一样操作。
+  - **捏合滑动**：相对移动 Mac 光标（带加速度曲线，可在菜单栏 **Speed** 滑块或 `--trackpad-sensitivity` 调节速度）。
+  - **轻捏一下**：左键单击（快速轻捏两下 = 双击）。
+  - **双击捏住拖动**（轻捏松开后 350ms 内再次捏住并移动）：左键拖拽（拖窗口、选文字）。
+  - **长捏不动（≥ 450ms）**：右键单击。
+- **直接射线模式（`direct`）**：射线/眼动绝对定位，内置裸手 EMA 防抖滤波 + 两段式捏合防漂移锁定。
+- **多指 / 双手高级手势（两种模式均支持）**：
+  - **双指轻点**：立即右键。
+  - **双指同向拖动**：macOS 像素级平滑滚动（支持上下与左右）。
+  - **双指张合（捏放）**：缩放页面（`⌘+` / `⌘-`）。
+  - **三指滑动**：左右切换桌面空间（`Ctrl+Left/Right`），上滑调度中心 Mission Control（`Ctrl+Up`），下滑应用窗口 App Exposé（`Ctrl+Down`）。
+
 ## 开源归属与许可证
 
 本项目改写自 [xkeyC/pico-connect-linux](https://github.com/xkeyC/pico-connect-linux)，遵循 **AGPL-3.0-or-later** 开源协议，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。

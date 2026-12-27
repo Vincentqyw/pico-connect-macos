@@ -99,6 +99,15 @@ public final class PicoServer: @unchecked Sendable {
         dialPeer(host: host, port: port, endpointKey: key)
     }
 
+    public func updateGestureSettings(mode: PointerGestureMode, sensitivity: Double, naturalScroll: Bool) {
+        lock.lock()
+        let activeSessions = Array(sessions.values)
+        lock.unlock()
+        for session in activeSessions {
+            session.updateGestureSettings(mode: mode, sensitivity: sensitivity, naturalScroll: naturalScroll)
+        }
+    }
+
     private func handleDiscoveredPeer(_ peer: DiscoveredPeer) {
         let endpointKey = "\(peer.host):\(peer.port)"
         lock.lock()

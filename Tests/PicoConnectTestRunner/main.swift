@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import PicoConnectCore
 
 // Standalone zero-dependency test runner for CommandLineTools-only macOS machines
@@ -218,6 +219,187 @@ runTest("SessionEndToEnd.HandshakeAndSwitchChannelAndSteamVRProbe") {
 
     hmd.close()
     serverSession.stop()
+}
+
+func makeMotion(_ action: Int32, _ x: Float, _ y: Float) -> MotionEventMessage {
+    var m = MotionEventMessage()
+    m.displayID = "1"
+    m.actionEvent = action
+    m.normalizedX = x
+    m.normalizedY = y
+    return m
+}
+
+runTest("Input.IndirectTrackpadMoveClickDoublePinchDragAndRightClick") {
+    var now = Date(timeIntervalSince1970: 1_000)
+    var events: [InjectedInputAction] = []
+    let injector = InputInjector(
+        gestureMode: .trackpad,
+        trackpadSensitivity: 1.0,
+        naturalScroll: true,
+        clock: { now },
+        eventSink: { events.append($0) }
+    )
+    injector.setDisplayBoundsForTesting(["1": CGRect(x: 0, y: 0, width: 1000, height: 1000)], initialCursor: CGPoint(x: 500, y: 500))
+
+    // 1. Hover in indirect trackpad mode must NOT jump the cursor
+    injector.handleMotionEvent(makeMotion(7, 0.1, 0.1))
+    expect(events.isEmpty, "Hover should be ignored in trackpad mode, got \(events)")
+    expect(injector.currentCursorPoint == CGPoint(x: 500, y: 500), "Cursor moved on hover")
+
+    // 2. Pinch + slide moves cursor relatively WITHOUT pressing left button
+    injector.handleMotionEvent(makeMotion(0, 0.2, 0.2))
+    now = now.addingTimeInterval(0.12)
+    injector.handleMotionEvent(makeMotion(2, 0.25, 0.22))
+    now = now.addingTimeInterval(0.05)
+    injector.handleMotionEvent(makeMotion(1, 0.25, 0.22))
+    expect(events.count == 1, "Expected 1 relative mouseMove, got \(events)")
+    if case .some(.mouseMove(let pt)) = events.first {
+        expect(pt.x > 540 && pt.y > 515, "Relative move delta too small: \(pt)")
+    } else {
+        expect(false, "Expected mouseMove, got \(events)")
+    }
+
+    // 3. Quick pinch tap -> left click; quick 2nd pinch + move -> left drag!
+    events.removeAll()
+    now = now.addingTimeInterval(0.5)
+    injector.handleMotionEvent(makeMotion(0, 0.5, 0.5))
+    now = now.addingTimeInterval(0.08)
+    injector.handleMotionEvent(makeMotion(1, 0.502, 0.502))
+    expect(events.count == 2, "Quick tap should emit left down+up, got \(events)")
+    if case .mouseDown(.left, _, let cs) = events[0] {
+        expect(cs == 1, "First tap clickState should be 1")
+    } else {
+        expect(false, "Expected left mouseDown")
+    }
+
+    // Second pinch within 350ms + slide -> leftMouseDown + leftMouseDragged + leftMouseUp
+    events.removeAll()
+    now = now.addingTimeInterval(0.15)
+    injector.handleMotionEvent(makeMotion(0, 0.5, 0.5))
+    now = now.addingTimeInterval(0.12)
+    injector.handleMotionEvent(makeMotion(2, 0.56, 0.50))
+    now = now.addingTimeInterval(0.10)
+    injector.handleMotionEvent(makeMotion(1, 0.56, 0.50))
+    expect(events.count == 3, "Double-pinch drag should emit down, dragged, up; got \(events)")
+    if events.count == 3 {
+        if case .mouseDown(.left, _, _) = events[0],
+           case .mouseDragged(.left, _) = events[1],
+           case .mouseUp(.left, _, _) = events[2] {
+            // ok
+        } else {
+            expect(false, "Unexpected drag sequence: \(events)")
+        }
+    }
+
+    // 4. Long pinch (>= 450ms stationary) -> right click
+    events.removeAll()
+    now = now.addingTimeInterval(0.5)
+    injector.handleMotionEvent(makeMotion(0, 0.5, 0.5))
+    now = now.addingTimeInterval(0.50)
+    injector.handleMotionEvent(makeMotion(1, 0.503, 0.503))
+    expect(events.count == 2, "Long pinch should emit right down+up, got \(events)")
+    if case .some(.mouseDown(.right, _, _)) = events.first {
+        // ok
+    } else {
+        expect(false, "Expected right click on long pinch, got \(events)")
+    }
+}
+
+runTest("Input.DirectModeEarlyPinchSlopLock") {
+    var now = Date(timeIntervalSince1970: 2_000)
+    var events: [InjectedInputAction] = []
+    let injector = InputInjector(
+        gestureMode: .direct,
+        clock: { now },
+        eventSink: { events.append($0) }
+    )
+    injector.setDisplayBoundsForTesting(["1": CGRect(x: 0, y: 0, width: 1000, height: 1000)])
+
+    // Early pinch jerk of 4% within 100ms stays locked at origin (500, 500) and fires a clean left click
+    injector.handleMotionEvent(makeMotion(0, 0.50, 0.50))
+    now = now.addingTimeInterval(0.06)
+    injector.handleMotionEvent(makeMotion(2, 0.54, 0.53))
+    now = now.addingTimeInterval(0.05)
+    injector.handleMotionEvent(makeMotion(1, 0.54, 0.53))
+
+    expect(events.count == 3, "Expected move + leftDown + leftUp at origin, got \(events)")
+    if case .mouseDown(.left, let pt, _) = events[1] {
+        expect(pt == CGPoint(x: 500, y: 500), "Click drifted off origin: \(pt)")
+    } else {
+        expect(false, "Expected left mouseDown at origin, got \(events)")
+    }
+}
+
+runTest("Input.MultiFingerTapScrollPinchZoomAndThreeFingerSpaces") {
+    var now = Date(timeIntervalSince1970: 3_000)
+    var events: [InjectedInputAction] = []
+    let injector = InputInjector(
+        gestureMode: .trackpad,
+        naturalScroll: true,
+        clock: { now },
+        eventSink: { events.append($0) }
+    )
+    injector.setDisplayBoundsForTesting(["1": CGRect(x: 0, y: 0, width: 1000, height: 1000)], initialCursor: CGPoint(x: 500, y: 500))
+
+    func multi(_ action: Int32, _ pts: [(Float, Float)]) -> MultiMotionEventMessage {
+        let pointers: [MultiMotionPointer] = pts.enumerated().map { idx, p in
+            var ptr = MultiMotionPointer()
+            ptr.pointerID = Int32(idx)
+            ptr.xNorm = p.0
+            ptr.yNorm = p.1
+            ptr.toolType = 1
+            ptr.pressure = 1.0
+            return ptr
+        }
+        var m = MultiMotionEventMessage()
+        m.displayID = "1"
+        m.actionMasked = action
+        m.pointerCount = Int32(pointers.count)
+        m.pointers = pointers
+        return m
+    }
+
+    // 1. Two-finger tap -> instant right click
+    injector.handleMultiMotionEvent(multi(5, [(0.4, 0.5), (0.6, 0.5)]))
+    now = now.addingTimeInterval(0.10)
+    injector.handleMultiMotionEvent(multi(1, [(0.4, 0.5), (0.6, 0.5)]))
+    expect(events.count == 2, "Two-finger tap should emit right click, got \(events)")
+    if case .some(.mouseDown(.right, _, _)) = events.first {
+        // ok
+    } else {
+        expect(false, "Expected right click from 2-finger tap, got \(events)")
+    }
+
+    // 2. Two-finger parallel drag -> smooth pixel scroll
+    events.removeAll()
+    now = now.addingTimeInterval(0.3)
+    injector.handleMultiMotionEvent(multi(5, [(0.4, 0.5), (0.6, 0.5)]))
+    now = now.addingTimeInterval(0.05)
+    injector.handleMultiMotionEvent(multi(2, [(0.4, 0.45), (0.6, 0.45)]))
+    injector.handleMultiMotionEvent(multi(1, [(0.4, 0.45), (0.6, 0.45)]))
+    expect(events.contains(where: { if case .scroll(_, let dy, true) = $0 { return dy < 0 }; return false }),
+           "Expected negative pixel dy scroll on upward 2-finger drag, got \(events)")
+
+    // 3. Two-finger pinch spread -> ⌘+ zoom
+    events.removeAll()
+    now = now.addingTimeInterval(0.3)
+    injector.handleMultiMotionEvent(multi(5, [(0.45, 0.5), (0.55, 0.5)]))
+    now = now.addingTimeInterval(0.05)
+    injector.handleMultiMotionEvent(multi(2, [(0.40, 0.5), (0.60, 0.5)]))
+    injector.handleMultiMotionEvent(multi(1, [(0.40, 0.5), (0.60, 0.5)]))
+    expect(events.contains(where: { if case .key(0x18, true, let f) = $0 { return (f & CGEventFlags.maskCommand.rawValue) != 0 }; return false }),
+           "Expected Cmd+ zoom-in key event, got \(events)")
+
+    // 4. Three-finger swipe up -> Mission Control (Ctrl+Up = 0x7E)
+    events.removeAll()
+    now = now.addingTimeInterval(0.3)
+    injector.handleMultiMotionEvent(multi(5, [(0.4, 0.6), (0.5, 0.6), (0.6, 0.6)]))
+    now = now.addingTimeInterval(0.08)
+    injector.handleMultiMotionEvent(multi(2, [(0.4, 0.48), (0.5, 0.48), (0.6, 0.48)]))
+    injector.handleMultiMotionEvent(multi(1, [(0.4, 0.48), (0.5, 0.48), (0.6, 0.48)]))
+    expect(events.contains(where: { if case .key(0x7E, true, let f) = $0 { return (f & CGEventFlags.maskControl.rawValue) != 0 }; return false }),
+           "Expected Ctrl+Up Mission Control on 3-finger swipe up, got \(events)")
 }
 
 print("Summary: \(passed) passed, \(failed) failed")

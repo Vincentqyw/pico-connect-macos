@@ -104,6 +104,15 @@ final class MenuBarController: ObservableObject {
         server?.connect(to: peer.host, port: peer.port)
     }
 
+    func applyGestureSettings() {
+        server?.updateGestureSettings(
+            mode: config.pointerGestureMode,
+            sensitivity: config.trackpadSensitivity,
+            naturalScroll: config.naturalScroll
+        )
+        try? config.save()
+    }
+
     func requestAccessibilityPermission() {
         let key = "AXTrustedCheckOptionPrompt" as CFString
         let options = [key: kCFBooleanTrue!] as CFDictionary
@@ -244,6 +253,43 @@ struct PicoConnectMenuBarApp: App {
 
                     if controller.config.audioOutputMode == .headset {
                         Text("Auto-mutes Mac speakers while streaming; restores on disconnect.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker("Gesture", selection: $controller.config.pointerGestureMode) {
+                        Text("Indirect Trackpad").tag(PointerGestureMode.trackpad)
+                        Text("Direct Ray").tag(PointerGestureMode.direct)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: controller.config.pointerGestureMode) { _, _ in
+                        controller.applyGestureSettings()
+                    }
+
+                    if controller.config.pointerGestureMode == .trackpad {
+                        HStack(spacing: 6) {
+                            Text("Speed")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Slider(value: $controller.config.trackpadSensitivity, in: 0.6...3.0, step: 0.1)
+                                .controlSize(.small)
+                                .onChange(of: controller.config.trackpadSensitivity) { _, _ in
+                                    controller.applyGestureSettings()
+                                }
+                            Text(String(format: "%.1fx", controller.config.trackpadSensitivity))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, alignment: .trailing)
+                        }
+                        Text("Pinch+slide moves cursor; tap=click, double-pinch+drag=drag, 2-finger=scroll/zoom/right-click.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Raycast/gaze absolute pointing with anti-jitter smoothing & 2/3-finger gestures.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
