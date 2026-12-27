@@ -159,10 +159,12 @@ func appendUInt32BE(_ data: inout Data, _ value: UInt32) {
     data.append(Data(bytes: &be, count: 4))
 }
 
+// Use only Apple's official PNG-backed ICNS OSTypes (omitting icp4/icp5/icp6 which
+// some macOS IconServices paths misinterpret as raw pixel data).
 let entries: [(String, Int)] = [
-    ("icp4", 16), ("icp5", 32), ("icp6", 64),
-    ("ic07", 128), ("ic08", 256), ("ic09", 512), ("ic10", 1024),
-    ("ic11", 32), ("ic12", 64), ("ic13", 256), ("ic14", 512),
+    ("ic11", 32), ("ic12", 64),
+    ("ic07", 128), ("ic08", 256), ("ic13", 256),
+    ("ic09", 512), ("ic14", 512), ("ic10", 1024),
 ]
 
 var body = Data()

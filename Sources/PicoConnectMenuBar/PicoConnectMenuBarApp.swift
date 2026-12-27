@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ApplicationServices
 import PicoConnectCore
 
 @MainActor
@@ -100,6 +101,14 @@ final class MenuBarController: ObservableObject {
         server?.connect(to: peer.host, port: peer.port)
     }
 
+    func requestAccessibilityPermission() {
+        let key = "AXTrustedCheckOptionPrompt" as CFString
+        let options = [key: kCFBooleanTrue!] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        openSystemSettings("Privacy_Accessibility")
+        hasAccessibility = InputInjector.hasAccessibilityPermission
+    }
+
     func openSystemSettings(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
             NSWorkspace.shared.open(url)
@@ -149,7 +158,7 @@ struct PicoConnectMenuBarApp: App {
                             .font(.caption)
                         Spacer()
                         Button("Grant") {
-                            controller.openSystemSettings("Privacy_Accessibility")
+                            controller.requestAccessibilityPermission()
                         }
                         .font(.caption)
                     }
@@ -186,13 +195,13 @@ struct PicoConnectMenuBarApp: App {
 
                     Text("Bitrate")
                     Picker("", selection: $controller.config.bitrateKbps) {
+                        Text("20M").tag(20_000)
                         Text("30M").tag(30_000)
-                        Text("50M").tag(50_000)
-                        Text("80M").tag(80_000)
+                        Text("60M").tag(60_000)
                         Text("100M").tag(100_000)
                     }
                     .labelsHidden()
-                    .frame(width: 80)
+                    .frame(width: 85)
                     .disabled(controller.isRunning)
                 }
 
@@ -214,6 +223,7 @@ struct PicoConnectMenuBarApp: App {
                         Text("Auto-mutes Mac speakers while streaming; restores on disconnect.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
