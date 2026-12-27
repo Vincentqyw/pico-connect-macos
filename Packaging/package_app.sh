@@ -207,8 +207,11 @@ fi
 if [[ "${SIGN_IDENTITY}" == "-" ]]; then
   codesign --force --deep --sign - "${APP_DIR}"
   echo "Signed app bundle with: ad-hoc (-)"
+elif [[ "${SIGN_IDENTITY}" == Developer\ ID\ Application:* ]]; then
+  codesign --force --deep --options runtime --timestamp --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+  echo "Signed app bundle with: ${SIGN_IDENTITY} (Hardened Runtime)"
 else
-  codesign --force --deep --options runtime --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+  codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_DIR}"
   echo "Signed app bundle with: ${SIGN_IDENTITY}"
 fi
 
