@@ -112,6 +112,12 @@ open "/Applications/PICO Connect.app"
 
 Linux 原版在 [issue #4](https://github.com/xkeyC/pico-connect-linux/issues/4) 中记录了同一限制：Space Pro 在桌面串流时，手势射线不会向 PC 发送指针数据。原版的裸手手势（掌心向上捏合呼出 Dashboard、稳定捏合点击、One Euro 平滑）位于 **SteamVR 驱动**中，而不属于桌面输入链路；macOS 没有 SteamVR，因此这部分驱动无法直接迁移。只有 PICO 后续在固件/PICO 互联中开放桌面手部数据后，裸手控制才可能生效。
 
+<p align="center">
+  <img src="docs/pico-space-pro-headset.png" alt="在 PICO Space Pro 中看到的 PICO Connect macOS 菜单面板" width="380" />
+  <br/>
+  <sub>PICO Space Pro 实机画面：菜单面板显示已连接 Space Pro，并提示桌面串流不会收到裸手手势指针数据。</sub>
+</p>
+
 下面这些指针映射模式只对真正会发送指针事件的头显/固件有意义，无法凭 PC 端代码凭空生成头显没有发出的手势：
 
 - **直接射线模式（`direct`，默认，与 `pico-connect-linux` 行为一致）**：Linux 兼容的绝对指针，内置裸手 EMA 防抖滤波 + 两段式捏合防漂移锁定。

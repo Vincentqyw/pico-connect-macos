@@ -112,6 +112,12 @@ This is not a macOS injection or Accessibility-permission problem. We enabled `g
 
 The upstream Linux project documents the same limitation in [issue #4](https://github.com/xkeyC/pico-connect-linux/issues/4): on Space Pro, the hand ray sends no pointer data to the PC during desktop streaming. Its bare-hand gestures (palm-up pinch dashboard, steady pinch clicks, One Euro smoothing) live in the **SteamVR driver**, not in desktop input; SteamVR has no macOS build, so that driver cannot be migrated to this app. Remove the controllers and expect bare-hand desktop control on Space Pro to work only if PICO later forwards hand-ray data in a firmware/PICO Connect update.
 
+<p align="center">
+  <img src="docs/pico-space-pro-headset.png" alt="PICO Connect macOS menu panel seen inside PICO Space Pro" width="380" />
+  <br/>
+  <sub>Inside PICO Space Pro: the menu panel reports a connected Space Pro and explains that bare-hand pointer data is not forwarded during desktop streaming.</sub>
+</p>
+
 The pointer mapping modes below therefore only work on headsets/firmware that actually emit pointer events; they cannot synthesize gestures the headset never sends:
 
 - **Direct Ray (`direct`, default — matches `pico-connect-linux`)**: Linux-compatible absolute pointer with EMA anti-jitter smoothing and two-stage pinch-slop locking.
