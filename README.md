@@ -59,19 +59,33 @@ swift test
 .build/release/pico-connect-macos --connect 192.168.1.100:56137
 ```
 
-### Menu Bar App
+### Menu Bar App (Recommended — Avoids Repeated macOS Permission Prompts)
+
+On macOS 15+, ad-hoc signed apps can lose **Screen Recording** and **Accessibility** permissions or re-prompt repeatedly. Run the included one-command setup script to create a local trusted code-signing certificate (`PICO Connect Local Dev`), build `PICO Connect.app`, and sign it permanently:
 
 ```bash
-# Build local PICO Connect.app bundle into dist/
-make app
-open "dist/PICO Connect.app"
+git clone https://github.com/Vincentqyw/pico-connect-macos.git
+cd pico-connect-macos
+./Packaging/setup_local_cert.sh
+cp -R "dist/PICO Connect.app" /Applications/
+open "/Applications/PICO Connect.app"
 ```
 
-> **Downloading from GitHub Releases**: Releases are ad-hoc signed. If macOS Gatekeeper warns that `PICO Connect.app` is damaged or from an unidentified developer on first launch, run once:
-> ```bash
-> xattr -cr "/Applications/PICO Connect.app"
-> ```
-> (Locally built apps via `make app` do not have the quarantine attribute and do not need `xattr -cr`.)
+Then grant **Screen & System Audio Recording** and **Accessibility** once when prompted and relaunch the app. Subsequent rebuilds (`make app`) automatically reuse `PICO Connect Local Dev` so permissions stay intact.
+
+> **Installing from GitHub Releases (`.dmg` / `.zip`)**:
+> 1. Drag `PICO Connect.app` to `/Applications`.
+> 2. Because CI releases are ad-hoc signed (not Apple notarized), remove the browser quarantine attribute once:
+>    ```bash
+>    xattr -cr "/Applications/PICO Connect.app"
+>    ```
+> 3. If macOS still re-prompts for Screen Recording on macOS 15/26, re-sign `/Applications/PICO Connect.app` with a local certificate using `./Packaging/setup_local_cert.sh`.
+
+### Audio Output Modes
+
+- **Headset Only (`--audio-output headset`, default)**: Streams 48 kHz stereo audio to the PICO headset and automatically mutes Mac speakers while streaming (restores automatically on disconnect/quit).
+- **Both (`--audio-output both`)**: Plays on both Mac and headset.
+- **Mac Only (`--audio-output mac` / `--no-audio`)**: Keeps audio on Mac speakers/headphones only.
 
 ## Architecture
 

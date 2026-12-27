@@ -59,11 +59,33 @@ swift test
 .build/release/pico-connect-macos --connect 192.168.1.100:56137
 ```
 
-### 菜单栏应用
+### 菜单栏应用（推荐，一键解决 macOS 录屏权限反复弹窗）
+
+macOS 15 / 26 对无固定证书的 ad-hoc 签名应用校验很严格，容易在连接时反复弹出「录屏与系统录音」授权框。推荐使用内置的一键脚本自动生成本地代码签名证书（`PICO Connect Local Dev`）并完成编译与签名：
 
 ```bash
-.build/release/PicoConnectMenuBar
+git clone https://github.com/Vincentqyw/pico-connect-macos.git
+cd pico-connect-macos
+./Packaging/setup_local_cert.sh
+cp -R "dist/PICO Connect.app" /Applications/
+open "/Applications/PICO Connect.app"
 ```
+
+首次启动按面板提示授予一次 **录屏与系统录音** 和 **辅助功能** 权限并重启 App 即可。之后每次运行 `make app` 会自动复用该证书，不再丢权限。
+
+> **从 GitHub Releases 下载 `.dmg` / `.zip` 安装**：
+> 1. 将 `PICO Connect.app` 拖入 `/Applications`。
+> 2. 由于 CI 产物为免费 ad-hoc 签名（未经过 Apple 公证），首次打开前需在终端执行一次清除下载隔离属性：
+>    ```bash
+>    xattr -cr "/Applications/PICO Connect.app"
+>    ```
+> 3. 如果在 macOS 15/26 上授权后仍反复提示录屏权限，建议直接用上面的 `./Packaging/setup_local_cert.sh` 本地签名。
+
+### 音频输出模式
+
+- **仅头显（`--audio-output headset`，默认）**：音频推流到 PICO 头显，同时自动静音 Mac 本机扬声器；断开连接或退出时自动恢复原声音状态。
+- **同时输出（`--audio-output both`）**：Mac 与头显同时出声。
+- **仅电脑（`--audio-output mac` / `--no-audio`）**：不向头显推音频，仅由 Mac 播放。
 
 ## 开源归属与许可证
 
