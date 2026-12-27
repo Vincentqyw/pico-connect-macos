@@ -56,6 +56,17 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: "PICO Connect macOS ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
+          body: |
+            ### Installation (macOS 14+ Apple Silicon)
+
+            1. Download `PICO-Connect-${{ steps.meta.outputs.version }}-macOS-arm64.dmg` (or `.zip`) and drag **PICO Connect.app** into `/Applications`.
+            2. Because this release is ad-hoc signed (not Apple notarized), run the following command once in Terminal if macOS says the app is damaged or from an unidentified developer:
+
+               ```bash
+               xattr -cr "/Applications/PICO Connect.app"
+               ```
+
+            3. Launch **PICO Connect.app** from `/Applications`, then grant **Screen & System Audio Recording** and **Accessibility** permissions when prompted (if upgrading from a previous ad-hoc release, remove the old entry with `-` in System Settings and re-grant).
           files: |
             dist/PICO-Connect-*.dmg
             dist/PICO-Connect-*.zip

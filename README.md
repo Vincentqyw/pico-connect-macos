@@ -62,8 +62,16 @@ swift test
 ### Menu Bar App
 
 ```bash
-.build/release/PicoConnectMenuBar
+# Build local PICO Connect.app bundle into dist/
+make app
+open "dist/PICO Connect.app"
 ```
+
+> **Downloading from GitHub Releases**: Releases are ad-hoc signed. If macOS Gatekeeper warns that `PICO Connect.app` is damaged or from an unidentified developer on first launch, run once:
+> ```bash
+> xattr -cr "/Applications/PICO Connect.app"
+> ```
+> (Locally built apps via `make app` do not have the quarantine attribute and do not need `xattr -cr`.)
 
 ## Architecture
 
